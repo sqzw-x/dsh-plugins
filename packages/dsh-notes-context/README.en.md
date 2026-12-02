@@ -41,19 +41,66 @@ context_notes { text: "" }       → clear
 
 Cap: 16 KiB (UTF-8 bytes). A write past the cap is refused, never stored in part.
 
-### The reminder (once per window)
+### The reminder, and why it binds the rollover
 
-When the context usage approaches the compression threshold — within the final 32,000
-tokens before it — one reminder is injected, telling the model to update the notebook.
+**One tier, and it fires at the trigger itself.** When the trigger is reached the model is
+asked to write first, and only then may compaction run:
 
-The reminder may be ignored: compaction proceeds regardless. Its purpose is to limit detail
-loss.
+```
+trigger reached ──► inject reminder + arm hold ──► backend postpones
+                                                       │
+                                   model calls context_notes
+                                                       │
+                            release hold ──► compact (with the fresh notes)
+```
 
-### The rollover (no model call)
+What this fixes: the reminder and the rollover used to be two independent clocks. The
+reminder fired on the local token estimate at pre-step; the rollover fired on the backend's
+own measurement, which prefers provider-reported usage when one exists. A provider usage
+figure that disagrees with the local estimate moves one clock without moving the other, and
+the gap between them is exactly where a rollover banks a notebook written before the last
+batch of work. Now the rollover waits for an event — the write — instead of for a number, so
+the two sides disagreeing about tokens cannot change the order.
+
+**Why the earlier "advance" tier was removed.** It used to fire `lead` tokens before the
+trigger. It had four problems: the model wrote twice per window (the hold asks anyway); the
+notes written early went stale again over the whole lead before the boundary; it could not
+stop one step from crossing the entire band (measured 415k against a 418k band start, one
+large file read later 455k, straight to compaction, notice never sent); and it cost tokens
+for nothing.
+
+The postponement is bounded (4 consecutive deferrals): a model that will not write cannot
+stall its own window forever, and the rollover then proceeds with whatever notebook exists.
+**Context-overflow recovery is never postponed** — the provider has already rejected the
+request, and waiting would trade a stale notebook for a failed turn.
+
+**The full brief is sent once.** A deferred step repeats the ask as a single line (~56
+tokens) instead of re-sending the section skeleton: that text is already in context, and
+repeating it both costs tokens and reads as a message already handled. The first ask is ~328
+tokens.
+
+The reminder and the `context_notes` tool description are one source (`src/brief.ts`) and
+describe the notebook's PURPOSE and SHAPE, not just "save your state": a rollover replaces
+everything outside the retained tail with this text, so what is neither written down nor
+cited by a `#seq` pointer into `context_history` stops being visible. The section skeleton,
+the fidelity rules (paths, commands, error strings, identifiers, numbers, and the user's own
+wording kept verbatim) and the byte bound live in both surfaces.
+
+### The rollover (no model call, when a notebook exists)
 
 At the trigger, the plugin reuses the built-in retention policy and replaces only the
 summarizing step: it writes a fixed transition text plus the current notebook. No model
 call is made.
+
+**With no notebook at all, the boundary falls back to the built-in model summary.** If this
+session never had a notebook — a subagent whose toolset excludes `context_notes`, say — the
+plugin does not substitute the static template. That would trade hundreds of thousands of
+tokens for a paragraph saying nothing was recorded: a truncation, not a compaction. Instead
+the stock extra request runs and the model summarizes, which is exactly the behaviour of an
+unmodified harness.
+
+The cost is one extra request at that boundary; what it buys is a span that was genuinely
+condensed rather than discarded.
 
 ### Raw history read-back `context_history`
 
@@ -94,16 +141,15 @@ reservation − reserve)`. A provider that declares `maxTokens` — the pi-ai fa
 about four tenths of the window on that reservation, so a high target is held by that
 ceiling. That is the window's physical limit, not a configuration error; to land a target
 exactly, lower `reserveTokens`.
-| `reminderEnabled` | `true` | Whether the reminder is injected |
 
-**The reminder position has no key.** It is derived from the trigger:
+**The reminder position has no key.** It IS the trigger: the ask goes out when the trigger
+is reached, and compaction waits for the write. To be asked earlier, lower
+`thresholdTokens`.
 
-```
-lead = min(32000, max(8192, floor(trigger × 0.125)))
-```
-
-With a trigger of 450,000 the reminder lands at **418,000**. Moving it requires moving the
-trigger.
+**There is exactly one switch, `enabled`.** Asking the model for a notebook and waiting for
+it are two halves of one decision, so they are not exposed separately — splitting them only
+lets a profile configure "asked but did not wait" or "waited with nothing asking", both of
+which are self-defeating.
 
 **Applies immediately.** Exception: `rolloverText`, `notebookSummaryMaxChars` and the two
 `static*` labels are read only while a boundary is written, so they take effect at the next

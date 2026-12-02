@@ -20,13 +20,16 @@ import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import {
 	Config,
 	DEFAULT_ROLLOVER_TEMPLATE,
+	NOTEBOOK_SECTIONS,
+	NOTEBOOK_TOOL_DESCRIPTION,
 	NotebookTooLargeError,
+	NotesCompactionEngine,
 	baseEngineConfig,
+	decideHold,
 	latestNotebook,
 	notebookBlock,
 	notebookBytes,
-	resolveReminderBand,
-	resolveReminderLeadTokens,
+	reminderText,
 	readHistory,
 	resolveReserveTokens,
 	unwrapNotebookBlock,
@@ -74,40 +77,17 @@ test('notebookBytes measures UTF-8 bytes, not UTF-16 code units', () => {
 	assert.equal(notebookBytes('😀'), 4)
 })
 
-// ---------------------------------------------------------------- reminder band
+// ---------------------------------------------------------------- reminder tiers
+//
+// There is no pre-trigger band any more. The advance tier and its derived lead were
+// removed together: the hold at the trigger asks for the notebook anyway, so an
+// earlier notice only produced a second full write per window plus a notebook that
+// went stale again over the whole lead. What replaces it is asserted with the brief.
 
-test('resolveReminderBand derives the lead with the upstream formula', () => {
-	// The lead is DERIVED, not configured: min(32000, max(8192, floor(threshold * 0.125))).
-	// 800k -> raw 100k -> capped at the 32000 ceiling.
-	assert.deepEqual(resolveReminderBand(800_000), { start: 768_000, end: 800_000 })
-	// A small threshold clamps up to the 8192 floor: 10k -> raw 1250 -> 8192.
-	assert.deepEqual(resolveReminderBand(10_000), { start: 1_808, end: 10_000 })
-	// The headline example: an absolute 450k trigger reminds at 418k.
-	assert.deepEqual(resolveReminderBand(450_000), { start: 418_000, end: 450_000 })
-	// The band scales with the threshold, and the lead never exceeds it.
-	for (const threshold of [200_000, 850_000, 1_000_000, 2_000_000]) {
-		const band = resolveReminderBand(threshold)
-		assert.ok(band.start >= 0, `band start stays non-negative at ${threshold}`)
-		assert.ok(band.start < band.end, `band is non-empty at ${threshold}`)
-	}
-})
-
-test('resolveReminderBand is the empty band for a non-positive threshold', () => {
-	assert.deepEqual(resolveReminderBand(0), { start: 0, end: 0 })
-	assert.deepEqual(resolveReminderBand(-5), { start: 0, end: 0 })
-	assert.deepEqual(resolveReminderBand(Number.NaN), { start: 0, end: 0 })
-	assert.deepEqual(resolveReminderBand(Number.POSITIVE_INFINITY), { start: 0, end: 0 })
-})
-
-test('resolveReminderLeadTokens matches the upstream derivation at its boundaries', () => {
-	// Below the floor's crossover the lead is flat at 8192...
-	assert.equal(resolveReminderLeadTokens(100), 8192)
-	assert.equal(resolveReminderLeadTokens(65_535), 8192)
-	// ...then follows the fraction until the ceiling takes over.
-	assert.equal(resolveReminderLeadTokens(200_000), 25_000)
-	assert.equal(resolveReminderLeadTokens(450_000), 32_000)
-	assert.equal(resolveReminderLeadTokens(1_000_000), 32_000)
-	assert.equal(resolveReminderLeadTokens(Number.NaN), 8192)
+test('the reminder vocabulary has no pre-trigger tier left', async () => {
+	const mod = await import('../lib/index.js')
+	assert.equal('resolveReminderBand' in mod, false, 'the band helper must be gone, not merely unused')
+	assert.equal('resolveReminderLeadTokens' in mod, false)
 })
 
 test('resolveReserveTokens derives the upstream reserve unless one is set', () => {
@@ -132,7 +112,6 @@ test('the composed schema fills base compaction defaults and plugin defaults', (
 	// The projection cap defaults to the notebook's own bound, so a notebook the writer
 	// accepted is projected whole: truncation needs a profile to lower this explicitly.
 	assert.equal(resolved.notebookSummaryMaxChars.get(), resolved.maxNotebookBytes.get())
-	assert.equal(resolved.reminderEnabled.get(), true)
 	assert.equal(resolved.rolloverText.get(), DEFAULT_ROLLOVER_TEMPLATE)
 	// Base-engine-owned: composed in, so a user configures them on the same row.
 	assert.equal(resolved.modelPolicies.length, 0)
@@ -452,7 +431,6 @@ test('documented defaults are unchanged and readable through .get()', () => {
 	// The projection cap defaults to the notebook's own bound, so a notebook the writer
 	// accepted is projected whole: truncation needs a profile to lower this explicitly.
 	assert.equal(resolved.notebookSummaryMaxChars.get(), resolved.maxNotebookBytes.get())
-	assert.equal(resolved.reminderEnabled.get(), true)
 	assert.equal(resolved.enabled.get(), true)
 	assert.equal(resolved.thresholdTokens.get(), -1)
 	assert.equal(resolved.keepRecentTokens.get(), 20000)
@@ -740,4 +718,276 @@ test('a quoted revision account does not hide the notebook', () => {
 	assert.equal(after?.text, 'THE NOTEBOOK')
 	// And the quoted number must not inflate the next allocation.
 	assert.equal(writeNotebook(session, 'NEXT', writeOptions()).revision, 2)
+})
+
+// ---------------------------------------------------------------- the hold
+//
+// The rollover used to fire on the backend's own measurement while the reminder
+// fired on the pre-step estimate. An upstream usage report that disagrees with
+// the estimate moves one clock and not the other, which is precisely the window
+// in which a rollover banks a notebook written before the last batch of work.
+// The hold replaces "two clocks that nearly agree" with an event ordering, so
+// these are the cases that decide whether it actually binds.
+
+/** A hold issued for revision 3 of the current window. */
+function armed(revision = 3) {
+	return { revision, boundary: 7 }
+}
+
+/** Inputs for `decideHold` with the boring fields filled in. */
+function holdInputs(overrides = {}) {
+	return { hold: armed(), enabled: true, revision: 3, defers: 0, maxDefers: 4, aborted: false, ...overrides }
+}
+
+test('an unanswered hold postpones the rollover and counts it', () => {
+	const decision = decideHold(holdInputs())
+	assert.deepEqual(decision, { action: 'hold', defers: 1 })
+})
+
+test('the hold binds regardless of what either side thinks the token count is', () => {
+	// The decision reads no token number at all. That is the point: a provider
+	// usage report that disagrees with the local estimate cannot move the rollover
+	// past the write, because the rollover is not waiting on a token count.
+	for (const defers of [0, 1, 2, 3]) {
+		assert.equal(decideHold(holdInputs({ defers })).action, 'hold')
+	}
+})
+
+test('a notebook written past the held revision releases the hold', () => {
+	assert.deepEqual(decideHold(holdInputs({ revision: 4 })), { action: 'compact', defers: 0 })
+	// Rewriting the SAME text still allocates a new revision, so a model that
+	// re-read and re-affirmed its record counts as having answered.
+	const session = newSession('hold-1')
+	writeNotebook(session, 'SAME', writeOptions())
+	writeNotebook(session, 'SAME', writeOptions())
+	assert.equal(latestNotebook(session)?.revision, 2)
+	assert.equal(decideHold(holdInputs({ revision: 2, hold: armed(1) })).action, 'compact')
+})
+
+test('a hold never survives its own window', () => {
+	// The backend keys holds by session, but the revision comparison is what makes
+	// a stale hold harmless: after a rollover the notebook is older than the new
+	// hold only if the reminder armed against the newer one.
+	assert.equal(decideHold(holdInputs({ hold: undefined })).action, 'compact')
+})
+
+test('an exhausted budget compacts with whatever notebook exists', () => {
+	// A model that refuses to write must not be able to postpone forever.
+	const expired = decideHold(holdInputs({ defers: 4 }))
+	assert.deepEqual(expired, { action: 'expire', defers: 0 })
+	// And the budget resets, so the next window gets a fresh chance rather than
+	// inheriting a permanently exhausted counter.
+	assert.equal(decideHold(holdInputs({ defers: expired.defers })).action, 'hold')
+})
+
+test('a disabled hold or an aborted turn compacts immediately', () => {
+	assert.equal(decideHold(holdInputs({ enabled: false })).action, 'compact')
+	assert.equal(decideHold(holdInputs({ aborted: true })).action, 'compact')
+	// Cancellation must never be turned into a postponement: the turn is over.
+	const controller = new AbortController()
+	controller.abort()
+	assert.equal(decideHold(holdInputs({ aborted: controller.signal.aborted })).action, 'compact')
+})
+
+// ---------------------------------------------------------------- the brief
+
+test('the first ask states the purpose, the sections, and the byte bound', () => {
+	// A reminder that only says "save your state" produces prose recaps. The three
+	// things that make it produce a resume-able index are all in the first ask —
+	// which is now the ONLY place the brief is delivered.
+	const text = reminderText('hold', 16384)
+	assert.equal(text.includes('16384'), true, 'must state the byte bound')
+	for (const section of NOTEBOOK_SECTIONS) {
+		assert.equal(text.includes(section), true, `must carry ${section}`)
+	}
+	assert.equal(text.includes('context_history'), true, 'must point at raw history')
+	// And it must say what a rollover costs, or the ask reads as optional bookkeeping.
+	assert.equal(text.includes('HELD'), true)
+	assert.equal(text.includes('stops being visible'), true)
+})
+
+test('a repeat ask is one line, not the whole brief again', () => {
+	// The whole point of the second tier: the model already has the brief in
+	// context, so repeating it costs a few hundred tokens per deferred step and
+	// reads as a message it already handled.
+	const nudge = reminderText('nudge', 16384)
+	const hold = reminderText('hold', 16384)
+	assert.ok(nudge.length < hold.length / 3, `nudge (${nudge.length}) must be far shorter than hold (${hold.length})`)
+	// It still has to name the obligation and the call, or it is just noise.
+	assert.equal(nudge.includes('context_notes'), true)
+	assert.equal(nudge.includes('16384'), true)
+	assert.equal(nudge.includes('still held'), true)
+	// And it must NOT re-teach the structure: that would defeat the saving.
+	for (const section of NOTEBOOK_SECTIONS) {
+		assert.equal(nudge.includes(section), false, 'the nudge must not repeat the section list')
+	}
+})
+
+test('the tool description and the reminder describe the same notebook', () => {
+	// Two surfaces, one description. If they drift, a model that only ever saw the
+	// tool catalog writes a different notebook than one that only saw the reminder.
+	for (const section of NOTEBOOK_SECTIONS) {
+		assert.equal(NOTEBOOK_TOOL_DESCRIPTION.includes(section), true)
+	}
+	assert.equal(NOTEBOOK_TOOL_DESCRIPTION.includes('context_history'), true)
+	// The read/write/clear shapes stay documented, since that is the call contract.
+	assert.equal(NOTEBOOK_TOOL_DESCRIPTION.includes('wholesale'), true)
+})
+
+// ---------------------------------------------------------------- the two halves, wired
+//
+// The pure decision above is necessary but not sufficient: what actually binds is
+// that the reminder ARMS the hold before the backend runs and that a write
+// RELEASES it. Both directions are exercised here against the real engine object,
+// because a rename on either side would otherwise fail silently — one half would
+// keep asking, the other would keep compacting, and nothing would error.
+
+/**
+ * A real engine instance with the plugin config, mounted on a context that ALSO
+ * hosts the session store.
+ *
+ * Sharing the context is what production does, and it is load-bearing here: the
+ * engine learns about a completed rollover from `session/event`, which cordis
+ * dispatches only to listeners on the emitting context.
+ */
+function newEngine(overrides = {}) {
+	const ctx = new Context()
+	const store = new SessionStore(ctx)
+	const engine = new NotesCompactionEngine(ctx, notesConfig(overrides))
+	return { ctx, engine, store }
+}
+
+test('the reminder arms a hold the engine honours, and a write releases it', () => {
+	const { engine } = newEngine()
+	const session = newSession('wired-1')
+	writeNotebook(session, 'STALE-REVISION', writeOptions())
+	const revision = latestNotebook(session)?.revision ?? 0
+
+	engine.armHold(session, { revision, boundary: -1 })
+	// Unwritten: the engine must refuse the pressure rollover even though pressure
+	// is the backend's own reason to run.
+	assert.equal(engine.heldForTest(session, liveSignal()), true)
+
+	// The model answers with a write; the reminder releases the hold.
+	writeNotebook(session, 'FRESH-REVISION', writeOptions())
+	engine.releaseHold(session)
+	assert.equal(engine.heldForTest(session, liveSignal()), false)
+})
+
+test('a hold armed under an old revision cannot outlive an answered one', () => {
+	// Even if a release is lost (a reload, a different code path), the revision
+	// comparison is the backstop: once the notebook is newer than the hold, the
+	// engine compacts on its own.
+	const { engine } = newEngine()
+	const session = newSession('wired-2')
+	writeNotebook(session, 'ONE', writeOptions())
+	engine.armHold(session, { revision: 1, boundary: -1 })
+	writeNotebook(session, 'TWO', writeOptions())
+	assert.equal(engine.heldForTest(session, liveSignal()), false)
+})
+
+test('an unanswered hold expires instead of stalling the session forever', () => {
+	const { engine } = newEngine()
+	const session = newSession('wired-3')
+	writeNotebook(session, 'NEVER-REWRITTEN', writeOptions())
+	engine.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
+	const decisions = []
+	for (let attempt = 0; attempt < 5; attempt += 1) decisions.push(engine.heldForTest(session, liveSignal()))
+	// Four postponements, then it gives up and lets the rollover through.
+	assert.deepEqual(decisions, [true, true, true, true, false])
+})
+
+test('the master switch also stops an armed hold from postponing', () => {
+	// There is one switch, so it has to cover both halves: with the plugin switched
+	// off live, a hold armed a moment earlier must not keep postponing rollovers
+	// that nothing is asking the model to refresh for.
+	// Compare the same hold under both settings, one fresh session each.
+	const armed = (engine, id) => {
+		const session = newSession(id)
+		writeNotebook(session, 'STALE', writeOptions())
+		engine.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
+		return engine.heldForTest(session, liveSignal())
+	}
+	assert.equal(armed(newEngine().engine, 'wired-4a'), true, 'enabled: the hold postpones')
+	assert.equal(armed(newEngine({ enabled: false }).engine, 'wired-4b'), false, 'disabled: it must not')
+})
+
+test('a completed rollover clears the hold it was armed against', () => {
+	// A stale hold must not survive into the next window: with the reminder turned
+	// off there is nothing to re-arm it, and it would postpone a rollover nobody
+	// asked to hold.
+	const { engine, store } = newEngine()
+	const session = store.create(SessionId('wired-5'))
+	writeNotebook(session, 'STALE', writeOptions())
+	engine.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
+	assert.equal(engine.heldForTest(session, liveSignal()), true)
+
+	session.append('compaction/end', { compactionId: 'c1', owner: null })
+	assert.equal(engine.heldForTest(session, liveSignal()), false)
+})
+
+// ---------------------------------------------------------------- no-notebook fallback
+//
+// A static template with no notebook replacing the shadowed span is not a
+// compaction, it is a truncation wearing a checkpoint's clothes: hundreds of
+// thousands of tokens become a paragraph saying nothing was recorded. So the
+// boundary falls back to the parent's own one-shot LLM summary — exactly the
+// stock behaviour this plugin replaces when a notebook DOES exist.
+
+/** Record what the parent summarizer was asked to do, without calling a provider. */
+function stubParentSummarize(engine) {
+	const calls = []
+	Object.getPrototypeOf(Object.getPrototypeOf(engine)).summarize = async function summarize(input, agent, signal) {
+		calls.push({ messages: input.messages.length })
+		return {
+			summary: [{ type: 'text', text: 'PARENT-LLM-SUMMARY' }],
+			rawOutput: [{ type: 'text', text: 'PARENT-LLM-SUMMARY' }],
+			llmStreamCall: true,
+			provider: 'p',
+			model: 'm',
+		}
+	}
+	return calls
+}
+
+/** Minimal replayed-input stand-in; only its length is read. */
+function replay(count) {
+	return { messages: Array.from({ length: count }, () => ({ role: 'user', content: [] })) }
+}
+
+test('no notebook falls back to the parent LLM summary', async () => {
+	const { engine } = newEngine()
+	const calls = stubParentSummarize(engine)
+	const session = newSession('fallback-1')
+	const result = await engine.summarizeForTest(replay(3), { session })
+	assert.equal(calls.length, 1, 'the parent summarizer must be called exactly once')
+	assert.equal(calls[0].messages, 3, 'and must receive the replayed input')
+	assert.equal(result.llmStreamCall, true, 'the durable record must show a provider call happened')
+	assert.equal(result.summary[0].text, 'PARENT-LLM-SUMMARY')
+})
+
+test('a notebook on record keeps the zero-call boundary', async () => {
+	const { engine } = newEngine()
+	const calls = stubParentSummarize(engine)
+	const session = newSession('fallback-2')
+	writeNotebook(session, 'THE NOTEBOOK', writeOptions())
+	const result = await engine.summarizeForTest(replay(3), { session })
+	assert.equal(calls.length, 0, 'a notebook means no provider call at all')
+	assert.equal(result.llmStreamCall, undefined, 'a static rollover must not claim a provider call')
+	assert.equal(result.summary[0].text.includes('THE NOTEBOOK'), true)
+	assert.equal(result.summary[0].text.includes('PARENT-LLM-SUMMARY'), false)
+})
+
+test('an empty notebook still counts as a notebook', async () => {
+	// Clearing the notebook is a revision, not a deletion: the model said "nothing
+	// to record here", which is a deliberate answer rather than a missing one. Only
+	// the complete absence of a revision falls back.
+	const { engine } = newEngine()
+	const calls = stubParentSummarize(engine)
+	const session = newSession('fallback-3')
+	writeNotebook(session, '', writeOptions())
+	assert.notEqual(latestNotebook(session), undefined)
+	const result = await engine.summarizeForTest(replay(2), { session })
+	assert.equal(calls.length, 0, 'an explicitly cleared notebook must not trigger the fallback')
+	assert.equal(result.llmStreamCall, undefined)
 })

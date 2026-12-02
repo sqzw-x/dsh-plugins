@@ -70,8 +70,7 @@ const NS = 'notes-context.client'
 const FIELD_IDS = {
 	enabled: 'enabled',
 	maxNotebookBytes: 'maxNotebookBytes',
-	reminderEnabled: 'reminderEnabled',
-	thresholdTokens: 'thresholdTokens',
+		thresholdTokens: 'thresholdTokens',
 	keepRecentTokens: 'keepRecentTokens',
 	reserveTokens: 'reserveTokens',
 	rolloverText: 'rolloverText',
@@ -97,12 +96,11 @@ type FieldId = keyof typeof FIELD_IDS
  * to a write with a busy guard, and never stages them behind the form's Save. A
  * checkbox that needed "Save" would be the odd one out.
  */
-const BOOLEAN_FIELDS = new Set<FieldId>(['enabled', 'reminderEnabled'])
+const BOOLEAN_FIELDS = new Set<FieldId>(['enabled'])
 
 /** The staged text/number fields, in display order, per group. */
 const GROUPS: ReadonlyArray<{ id: string; fields: readonly FieldId[] }> = [
 	{ id: 'notebook', fields: ['enabled', 'maxNotebookBytes'] },
-	{ id: 'reminder', fields: ['reminderEnabled'] },
 	{ id: 'rollover', fields: ['thresholdTokens', 'keepRecentTokens', 'reserveTokens', 'rolloverText', 'notebookSummaryMaxChars', 'staticProvider', 'staticModel'] },
 	{
 		id: 'history',
@@ -158,8 +156,6 @@ const zh: Record<string, string> = {
 	enabledHint: '注册 context_notes 与 context_history，以及每窗口一次的滚动提醒。',
 	maxNotebookBytes: '笔记本大小上限（字节）',
 	maxNotebookBytesHint: 'UTF-8 硬上限。超限的写入在落盘前就被拒绝。',
-	reminderEnabled: '上下文窗口提醒',
-	reminderEnabledHint: '接近阈值时，每窗口给模型一次可见的提示。',
 	thresholdTokens: '滚动触发点（tokens，-1 = 跟随比例）',
 	thresholdTokensHint: '绝对值优先于 thresholdRatio。填 -1 表示改用比例。实际触发点还受窗口与本次请求的输出预留限制。',
 	keepRecentTokens: '滚动后保留原文（tokens）',
@@ -168,7 +164,6 @@ const zh: Record<string, string> = {
 	reserveTokensHint: '留空表示默认：模型窗口的 15%，且不低于 16384。触发点取它与「窗口 − 输出预留」两道里的低者。',
 	footer: '触发点、保留量与预留改完立刻生效；滚动边界模板等要下一次窗口滚动才体现。',
 	notebook: "笔记本",
-	reminder: "滚动提醒",
 	rollover: "滚动边界",
 	history: "历史回读",
 	rolloverText: "滚动边界模板",
@@ -210,8 +205,6 @@ const en: Record<string, string> = {
 	enabledHint: 'Registers context_notes and context_history, plus the per-window rollover reminder.',
 	maxNotebookBytes: 'Notebook size cap (bytes)',
 	maxNotebookBytesHint: 'Hard UTF-8 bound. A larger write is refused before anything is stored.',
-	reminderEnabled: 'Context-window reminder',
-	reminderEnabledHint: 'One model-visible nudge per window before the rollover threshold.',
 	thresholdTokens: 'Rollover trigger (tokens, -1 follows the ratio)',
 	thresholdTokensHint: 'An absolute count wins over thresholdRatio. Use -1 to follow the ratio instead. The effective trigger is also capped by the window less this request\'s output reservation.',
 	keepRecentTokens: 'Recent history kept after a rollover (tokens)',
@@ -221,7 +214,6 @@ const en: Record<string, string> = {
 	footer:
 		'Trigger, retention and reserve apply immediately; the boundary template and static labels apply at the next window rollover.',
 	notebook: "Notebook",
-	reminder: "Rollover reminder",
 	rollover: "Rollover boundary",
 	history: "History read-back",
 	rolloverText: "Rollover boundary template",

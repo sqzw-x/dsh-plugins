@@ -12,6 +12,16 @@
  * No model call happens at a boundary, so a rollover cannot hallucinate, cannot
  * fail on a provider error, and costs nothing.
  *
+ * ## The fallback is the stock behaviour, not a degraded one
+ *
+ * The zero-call boundary is only worth having because the notebook projection
+ * carries what the session needs to continue. With no notebook on record there is
+ * nothing to project, and a static template would turn the boundary into a plain
+ * truncation of the earlier transcript. So the engine falls back to the parent's
+ * own LLM summary in exactly that case — the same one extra request an unmodified
+ * harness spends. A session that cannot write notes (a subagent with a restricted
+ * toolset) therefore degrades to stock behaviour rather than to something worse.
+ *
  * Everything else about compaction is deliberately inherited from the base
  * backend: pressure policy, retention, tool-call pairing and the durable
  * `compaction/*` transaction all stay the parent's. See `engine.ts`.
@@ -37,10 +47,18 @@
  *
  * ## Disabling
  *
- * `enabled: false` unregisters the tools and the reminder. The engine stays
- * mounted, so rollover keeps using the static template — that is intentional: a
- * notebook half switched off should not silently revert the process to LLM
- * summarization.
+ * `enabled: false` unregisters the tools and the reminder, and the engine stops
+ * honouring an armed hold (so a rollover is never postponed by a half that no
+ * longer asks for a notebook). With no notebook being written, the engine then
+ * falls back to the parent's LLM summary — the stock behaviour — rather than
+ * truncating the span behind a static template.
+ *
+ * There is deliberately **one** switch. Asking for a notebook and waiting for it
+ * are two halves of one decision: a reminder whose result the rollover ignores is
+ * tokens spent for nothing, and a hold with nothing asking the model to write is a
+ * rolled-over session stuck waiting for a message that will never arrive. Exposing
+ * them separately would let a profile configure exactly those two broken
+ * combinations.
  *
  * @module dsh-notes-context
  */
@@ -55,10 +73,12 @@ export { Config, type ResolvedPluginConfig } from './schema.ts'
 export {
 	DEFAULT_ROLLOVER_TEMPLATE,
 	baseEngineConfig,
-	resolveReminderBand,
-	resolveReminderLeadTokens,
 	resolveReserveTokens,
 } from './config.ts'
+export { NOTEBOOK_SECTIONS, NOTEBOOK_TOOL_DESCRIPTION, reminderText } from './brief.ts'
+export type { ReminderKind } from './brief.ts'
+export { decideHold } from './hold.ts'
+export type { ArmedHold, HoldDecision, HoldInputs } from './hold.ts'
 export {
 	latestNotebook,
 	latestNotebookSeq,
@@ -111,9 +131,8 @@ export function apply(ctx: Context, config: ResolvedPluginConfig): void {
 	registerNotesReminder(ctx, config)
 
 	ctx.logger.info(
-		'notes-context: notebook tools registered (cap %d bytes, reminder %s)',
+		'notes-context: notebook tools registered (cap %d bytes, rollover bound to the notebook write)',
 		config.maxNotebookBytes.get(),
-		config.reminderEnabled.get() ? 'enabled' : 'disabled',
 	)
 
 	// The engine is mounted with the SAME object. Its own base knobs stay plain
