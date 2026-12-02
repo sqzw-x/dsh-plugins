@@ -71,6 +71,7 @@ const FIELD_IDS = {
 	enabled: 'enabled',
 	maxNotebookBytes: 'maxNotebookBytes',
 	reminderEnabled: 'reminderEnabled',
+	holdUntilNotebook: 'holdUntilNotebook',
 	thresholdTokens: 'thresholdTokens',
 	keepRecentTokens: 'keepRecentTokens',
 	reserveTokens: 'reserveTokens',
@@ -97,12 +98,12 @@ type FieldId = keyof typeof FIELD_IDS
  * to a write with a busy guard, and never stages them behind the form's Save. A
  * checkbox that needed "Save" would be the odd one out.
  */
-const BOOLEAN_FIELDS = new Set<FieldId>(['enabled', 'reminderEnabled'])
+const BOOLEAN_FIELDS = new Set<FieldId>(['enabled', 'reminderEnabled', 'holdUntilNotebook'])
 
 /** The staged text/number fields, in display order, per group. */
 const GROUPS: ReadonlyArray<{ id: string; fields: readonly FieldId[] }> = [
 	{ id: 'notebook', fields: ['enabled', 'maxNotebookBytes'] },
-	{ id: 'reminder', fields: ['reminderEnabled'] },
+	{ id: 'reminder', fields: ['reminderEnabled', 'holdUntilNotebook'] },
 	{ id: 'rollover', fields: ['thresholdTokens', 'keepRecentTokens', 'reserveTokens', 'rolloverText', 'notebookSummaryMaxChars', 'staticProvider', 'staticModel'] },
 	{
 		id: 'history',
@@ -160,6 +161,8 @@ const zh: Record<string, string> = {
 	maxNotebookBytesHint: 'UTF-8 硬上限。超限的写入在落盘前就被拒绝。',
 	reminderEnabled: '上下文窗口提醒',
 	reminderEnabledHint: '接近阈值时，每窗口给模型一次可见的提示。',
+	holdUntilNotebook: '压缩前先等笔记写完',
+	holdUntilNotebookHint: '到达阈值时，若本窗口还没重写笔记就先推迟压缩，让边界摘要一定装的是刚写好的内容。上下文溢出恢复永不推迟。',
 	thresholdTokens: '滚动触发点（tokens，-1 = 跟随比例）',
 	thresholdTokensHint: '绝对值优先于 thresholdRatio。填 -1 表示改用比例。实际触发点还受窗口与本次请求的输出预留限制。',
 	keepRecentTokens: '滚动后保留原文（tokens）',
@@ -212,6 +215,8 @@ const en: Record<string, string> = {
 	maxNotebookBytesHint: 'Hard UTF-8 bound. A larger write is refused before anything is stored.',
 	reminderEnabled: 'Context-window reminder',
 	reminderEnabledHint: 'One model-visible nudge per window before the rollover threshold.',
+	holdUntilNotebook: 'Wait for a fresh notebook before compacting',
+	holdUntilNotebookHint: 'At the threshold, postpone the rollover until the notebook has been rewritten for this window, so the checkpoint always carries what the model just wrote. Context-overflow recovery is never postponed.',
 	thresholdTokens: 'Rollover trigger (tokens, -1 follows the ratio)',
 	thresholdTokensHint: 'An absolute count wins over thresholdRatio. Use -1 to follow the ratio instead. The effective trigger is also capped by the window less this request\'s output reservation.',
 	keepRecentTokens: 'Recent history kept after a rollover (tokens)',

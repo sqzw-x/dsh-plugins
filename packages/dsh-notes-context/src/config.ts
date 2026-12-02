@@ -165,6 +165,21 @@ export interface Config {
 	/** Whether the approaching-rollover reminder is injected at all. */
 	reminderEnabled: Volatile<boolean>
 	/**
+	 * Whether a due rollover is POSTPONED until the model has rewritten the
+	 * notebook for the current window.
+	 *
+	 * On (the default), the reminder and the rollover stop being two independent
+	 * clocks that happen to sit near each other: the pre-rollover reminder is
+	 * computed from the same measurement the backend compacts on, and the rollover
+	 * itself declines to run while the notebook predates the reminder. What the
+	 * checkpoint then carries is the text the model wrote seconds earlier, not one
+	 * from before the last batch of steps.
+	 *
+	 * Off, the reminder is best-effort only: it fires from a token estimate, the
+	 * rollover fires from the backend's own measurement, and nothing connects them.
+	 */
+	holdUntilNotebook: Volatile<boolean>
+	/**
 	 * Absolute token count at which a rollover becomes eligible, or
 	 * {@link THRESHOLD_TOKENS_UNSET} to follow `thresholdRatio` instead.
 	 *
@@ -234,6 +249,7 @@ export interface ResolvedConfigValues {
 	enabled: boolean
 	maxNotebookBytes: number
 	reminderEnabled: boolean
+	holdUntilNotebook: boolean
 	thresholdTokens: number
 	keepRecentTokens: number
 	reserveTokens: number | undefined
@@ -260,6 +276,11 @@ export const Config: Schema<ResolvedConfigValues, Config> = Schema.object({
 		.default(DEFAULT_MAX_NOTEBOOK_BYTES)
 		.description('Maximum notebook size in UTF-8 bytes.').volatile(),
 	reminderEnabled: Schema.boolean().default(true).description('Inject an approaching-rollover reminder.').volatile(),
+	holdUntilNotebook: Schema.boolean()
+		.default(true)
+		.description(
+			'Postpone a due rollover until the notebook has been rewritten for the current window, so the checkpoint always carries a fresh notebook instead of one from before the last steps. Never postpones a context-overflow recovery.',
+		).volatile(),
 	thresholdTokens: Schema.number()
 		.min(THRESHOLD_TOKENS_UNSET)
 		.default(THRESHOLD_TOKENS_UNSET)

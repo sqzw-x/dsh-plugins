@@ -59,6 +59,10 @@ export {
 	resolveReminderLeadTokens,
 	resolveReserveTokens,
 } from './config.ts'
+export { NOTEBOOK_SECTIONS, NOTEBOOK_TOOL_DESCRIPTION, reminderText } from './brief.ts'
+export type { ReminderKind } from './brief.ts'
+export { decideHold } from './hold.ts'
+export type { ArmedHold, HoldDecision, HoldInputs } from './hold.ts'
 export {
 	latestNotebook,
 	latestNotebookSeq,

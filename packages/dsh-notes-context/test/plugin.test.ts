@@ -20,11 +20,16 @@ import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import {
 	Config,
 	DEFAULT_ROLLOVER_TEMPLATE,
+	NOTEBOOK_SECTIONS,
+	NOTEBOOK_TOOL_DESCRIPTION,
 	NotebookTooLargeError,
+	NotesCompactionEngine,
 	baseEngineConfig,
+	decideHold,
 	latestNotebook,
 	notebookBlock,
 	notebookBytes,
+	reminderText,
 	resolveReminderBand,
 	resolveReminderLeadTokens,
 	readHistory,
@@ -740,4 +745,193 @@ test('a quoted revision account does not hide the notebook', () => {
 	assert.equal(after?.text, 'THE NOTEBOOK')
 	// And the quoted number must not inflate the next allocation.
 	assert.equal(writeNotebook(session, 'NEXT', writeOptions()).revision, 2)
+})
+
+// ---------------------------------------------------------------- the hold
+//
+// The rollover used to fire on the backend's own measurement while the reminder
+// fired on the pre-step estimate. An upstream usage report that disagrees with
+// the estimate moves one clock and not the other, which is precisely the window
+// in which a rollover banks a notebook written before the last batch of work.
+// The hold replaces "two clocks that nearly agree" with an event ordering, so
+// these are the cases that decide whether it actually binds.
+
+/** A hold issued for revision 3 of the current window. */
+function armed(revision = 3) {
+	return { revision, boundary: 7 }
+}
+
+/** Inputs for `decideHold` with the boring fields filled in. */
+function holdInputs(overrides = {}) {
+	return { hold: armed(), enabled: true, revision: 3, defers: 0, maxDefers: 4, aborted: false, ...overrides }
+}
+
+test('an unanswered hold postpones the rollover and counts it', () => {
+	const decision = decideHold(holdInputs())
+	assert.deepEqual(decision, { action: 'hold', defers: 1 })
+})
+
+test('the hold binds regardless of what either side thinks the token count is', () => {
+	// The decision reads no token number at all. That is the point: a provider
+	// usage report that disagrees with the local estimate cannot move the rollover
+	// past the write, because the rollover is not waiting on a token count.
+	for (const defers of [0, 1, 2, 3]) {
+		assert.equal(decideHold(holdInputs({ defers })).action, 'hold')
+	}
+})
+
+test('a notebook written past the held revision releases the hold', () => {
+	assert.deepEqual(decideHold(holdInputs({ revision: 4 })), { action: 'compact', defers: 0 })
+	// Rewriting the SAME text still allocates a new revision, so a model that
+	// re-read and re-affirmed its record counts as having answered.
+	const session = newSession('hold-1')
+	writeNotebook(session, 'SAME', writeOptions())
+	writeNotebook(session, 'SAME', writeOptions())
+	assert.equal(latestNotebook(session)?.revision, 2)
+	assert.equal(decideHold(holdInputs({ revision: 2, hold: armed(1) })).action, 'compact')
+})
+
+test('a hold never survives its own window', () => {
+	// The backend keys holds by session, but the revision comparison is what makes
+	// a stale hold harmless: after a rollover the notebook is older than the new
+	// hold only if the reminder armed against the newer one.
+	assert.equal(decideHold(holdInputs({ hold: undefined })).action, 'compact')
+})
+
+test('an exhausted budget compacts with whatever notebook exists', () => {
+	// A model that refuses to write must not be able to postpone forever.
+	const expired = decideHold(holdInputs({ defers: 4 }))
+	assert.deepEqual(expired, { action: 'expire', defers: 0 })
+	// And the budget resets, so the next window gets a fresh chance rather than
+	// inheriting a permanently exhausted counter.
+	assert.equal(decideHold(holdInputs({ defers: expired.defers })).action, 'hold')
+})
+
+test('a disabled hold or an aborted turn compacts immediately', () => {
+	assert.equal(decideHold(holdInputs({ enabled: false })).action, 'compact')
+	assert.equal(decideHold(holdInputs({ aborted: true })).action, 'compact')
+	// Cancellation must never be turned into a postponement: the turn is over.
+	const controller = new AbortController()
+	controller.abort()
+	assert.equal(decideHold(holdInputs({ aborted: controller.signal.aborted })).action, 'compact')
+})
+
+// ---------------------------------------------------------------- the brief
+
+test('the reminder states the purpose, the sections, and the byte bound', () => {
+	// A reminder that only says "save your state" produces prose recaps. The three
+	// things that make it produce a resume-able index are all in the text.
+	for (const kind of ['advance', 'hold']) {
+		const text = reminderText(kind, 16384)
+		assert.equal(text.includes('16384'), true, `${kind} must state the byte bound`)
+		for (const section of NOTEBOOK_SECTIONS) {
+			assert.equal(text.includes(section), true, `${kind} must carry ${section}`)
+		}
+		assert.equal(text.includes('context_history'), true, `${kind} must point at raw history`)
+	}
+})
+
+test('the binding hold says it is binding, the advance notice does not', () => {
+	assert.equal(reminderText('hold', 16384).includes('HELD'), true)
+	assert.equal(reminderText('advance', 16384).includes('HELD'), false)
+	// Both must say what a rollover costs, or the ask reads as optional bookkeeping.
+	for (const kind of ['advance', 'hold']) {
+		assert.equal(reminderText(kind, 16384).includes('stops being visible'), true)
+	}
+})
+
+test('the tool description and the reminder describe the same notebook', () => {
+	// Two surfaces, one description. If they drift, a model that only ever saw the
+	// tool catalog writes a different notebook than one that only saw the reminder.
+	for (const section of NOTEBOOK_SECTIONS) {
+		assert.equal(NOTEBOOK_TOOL_DESCRIPTION.includes(section), true)
+	}
+	assert.equal(NOTEBOOK_TOOL_DESCRIPTION.includes('context_history'), true)
+	// The read/write/clear shapes stay documented, since that is the call contract.
+	assert.equal(NOTEBOOK_TOOL_DESCRIPTION.includes('wholesale'), true)
+})
+
+// ---------------------------------------------------------------- the two halves, wired
+//
+// The pure decision above is necessary but not sufficient: what actually binds is
+// that the reminder ARMS the hold before the backend runs and that a write
+// RELEASES it. Both directions are exercised here against the real engine object,
+// because a rename on either side would otherwise fail silently — one half would
+// keep asking, the other would keep compacting, and nothing would error.
+
+/**
+ * A real engine instance with the plugin config, mounted on a context that ALSO
+ * hosts the session store.
+ *
+ * Sharing the context is what production does, and it is load-bearing here: the
+ * engine learns about a completed rollover from `session/event`, which cordis
+ * dispatches only to listeners on the emitting context.
+ */
+function newEngine(overrides = {}) {
+	const ctx = new Context()
+	const store = new SessionStore(ctx)
+	const engine = new NotesCompactionEngine(ctx, notesConfig(overrides))
+	return { ctx, engine, store }
+}
+
+test('the reminder arms a hold the engine honours, and a write releases it', () => {
+	const { engine } = newEngine()
+	const session = newSession('wired-1')
+	writeNotebook(session, 'STALE-REVISION', writeOptions())
+	const revision = latestNotebook(session)?.revision ?? 0
+
+	engine.armHold(session, { revision, boundary: -1 })
+	// Unwritten: the engine must refuse the pressure rollover even though pressure
+	// is the backend's own reason to run.
+	assert.equal(engine.heldForTest(session, liveSignal()), true)
+
+	// The model answers with a write; the reminder releases the hold.
+	writeNotebook(session, 'FRESH-REVISION', writeOptions())
+	engine.releaseHold(session)
+	assert.equal(engine.heldForTest(session, liveSignal()), false)
+})
+
+test('a hold armed under an old revision cannot outlive an answered one', () => {
+	// Even if a release is lost (a reload, a different code path), the revision
+	// comparison is the backstop: once the notebook is newer than the hold, the
+	// engine compacts on its own.
+	const { engine } = newEngine()
+	const session = newSession('wired-2')
+	writeNotebook(session, 'ONE', writeOptions())
+	engine.armHold(session, { revision: 1, boundary: -1 })
+	writeNotebook(session, 'TWO', writeOptions())
+	assert.equal(engine.heldForTest(session, liveSignal()), false)
+})
+
+test('an unanswered hold expires instead of stalling the session forever', () => {
+	const { engine } = newEngine()
+	const session = newSession('wired-3')
+	writeNotebook(session, 'NEVER-REWRITTEN', writeOptions())
+	engine.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
+	const decisions = []
+	for (let attempt = 0; attempt < 5; attempt += 1) decisions.push(engine.heldForTest(session, liveSignal()))
+	// Four postponements, then it gives up and lets the rollover through.
+	assert.deepEqual(decisions, [true, true, true, true, false])
+})
+
+test('disabling the hold restores the old unconditional rollover', () => {
+	const { engine } = newEngine({ holdUntilNotebook: false })
+	const session = newSession('wired-4')
+	writeNotebook(session, 'STALE', writeOptions())
+	engine.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
+	assert.equal(engine.heldForTest(session, liveSignal()), false)
+})
+
+test('a completed rollover clears the hold it was armed against', () => {
+	// A stale hold must not survive into the next window: with the reminder turned
+	// off there is nothing to re-arm it, and it would postpone a rollover nobody
+	// asked to hold.
+	const { engine, store } = newEngine()
+	const session = store.create(SessionId('wired-5'))
+	writeNotebook(session, 'STALE', writeOptions())
+	engine.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
+	assert.equal(engine.heldForTest(session, liveSignal()), true)
+
+	session.append('compaction/end', { compactionId: 'c1', owner: null })
+	assert.equal(engine.heldForTest(session, liveSignal()), false)
 })

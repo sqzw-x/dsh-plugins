@@ -138,6 +138,16 @@ export interface NotebookState {
 	/** Whether the revision has reached the session log yet. */
 	readonly materialized: boolean
 	/**
+	 * Whether this answer is the registry's copy of a write made in THIS process,
+	 * rather than a revision recovered from the log.
+	 *
+	 * It is the one signal that distinguishes "the model has already rewritten the
+	 * notebook during this window" from "the newest revision is an older one" when
+	 * the two carry the same text — which is exactly the question the rollover hold
+	 * asks before it decides whether the writer is up to date.
+	 */
+	readonly pending: boolean
+	/**
 	 * Whether {@link revision} is an authoritative counter value. False when the
 	 * only recoverable trace was a requested write (`tool/call` arguments), whose
 	 * revision is an estimate from its ordinal position among the notebook writes
@@ -700,6 +710,7 @@ function resolveNotebook(session: Session, state: SessionNotebookState): Noteboo
 				seq: undefined,
 				visible: false,
 				materialized: false,
+				pending: true,
 				revisionTrusted: true,
 			}
 		}
@@ -720,6 +731,7 @@ function resolveNotebook(session: Session, state: SessionNotebookState): Noteboo
 		// can be, and shadowing is reported truthfully from surface membership.
 		visible: newest.materialized && new Set<number>(session.surface.nodes).has(newest.seq),
 		materialized: newest.materialized,
+		pending: false,
 		revisionTrusted: newest.revisionTrusted,
 	}
 }

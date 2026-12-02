@@ -181,11 +181,14 @@ import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Context } from '@deepseek-ai/cordis'
+import type { Session } from '@deepseek-ai/dsh-session'
 import type { ContentBlock, Message, TokenUsage, ToolSchema } from '@deepseek-ai/dsh-llm'
 /* Type-only, erased at build time: loads `dsh-token-meter`'s `Context`
  * augmentation so `ctx.tokenMeter` is typed here too. */
 import type {} from '@deepseek-ai/dsh-token-meter'
 import { baseEngineConfig, resolveReserveTokens, type Config as NotesLiveConfig } from './config.ts'
+import { decideHold } from './hold.ts'
+import type { ArmedHold } from './hold.ts'
 import { notebookBlock } from './inject.ts'
 import { latestNotebook, CONTEXT_NOTES_TOOL_NAME, type NotebookState } from './notebook.ts'
 
@@ -250,6 +253,17 @@ const NO_NOTEBOOK_NOTE = [
 	'Nothing condensed the earlier transcript: recover whatever is still needed from the retained',
 	'recent tail and from raw history at context_history.',
 ].join('\n')
+
+/**
+ * How many consecutive rollovers may be postponed for an unanswered notebook hold.
+ *
+ * Four is chosen from the shape of a reminder cycle rather than from a token
+ * budget: the held model gets the reminder in step N, may read history or finish
+ * a tool call in N+1, and writes in N+2. Anything past that is a model that is
+ * not going to write, and continuing to postpone only grows the gap the hold was
+ * introduced to close.
+ */
+const HOLD_MAX_DEFERS = 4
 
 /** Appended after a notebook truncated to a configured cap below the byte bound. */
 const TRUNCATION_NOTE = `\n[notebook truncated to the configured summary cap; read ${CONTEXT_NOTES_TOOL_NAME} for the full text]`
@@ -455,10 +469,124 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 	constructor(ctx: Context, config: NotesCompactionEngineConfig) {
 		super(ctx, baseEngineConfig(config))
 		this.notes = config
+		this.ctx.on('session/event', (session, event) => {
+			/* A boundary closes the window the hold belonged to. Clearing here — rather
+			 * than relying on the revision comparison alone — keeps a stale hold from
+			 * surviving into a window whose reminder may never run (a profile that
+			 * disabled the reminder but left holds on), where it would postpone a
+			 * rollover nobody asked to hold. */
+			if (event.type !== 'compaction/end') return
+			this.holds.delete(session)
+			this.holdDefers.delete(session)
+		})
 	}
 
 	/** The last `provider/model` whose absolute trigger was locked into {@link config}. */
 	private lockedTarget: string | undefined
+
+	/**
+	 * The reminder this session is currently HELD for, one entry per session.
+	 *
+	 * The reminder registers itself here when it injects its binding hold and
+	 * clears the entry when the model answers it with a write, so this backend can
+	 * ask the only question that matters before it compacts: *has the writer caught
+	 * up with the pressure we are about to act on?* Without it the two halves run on
+	 * separate clocks — the reminder on the pre-step estimate, the rollover on the
+	 * backend's own measurement — and an upstream usage report that disagrees with
+	 * the estimate opens a gap in which the rollover banks an old notebook.
+	 */
+	private readonly holds = new WeakMap<Session, ArmedHold>()
+
+	/**
+	 * How many rollovers this session has had postponed for an unanswered hold.
+	 *
+	 * The bound is not a tuning knob but a safety property: a model that refuses to
+	 * write a notebook must not be able to stop compaction forever and overflow the
+	 * window. Once the budget is spent the rollover proceeds with the notebook that
+	 * exists, exactly as it did before this plugin learned to hold.
+	 */
+	private readonly holdDefers = new WeakMap<Session, number>()
+
+	/** Register the hold this session's reminder injected, keyed to one boundary. */
+	armHold(session: Session, hold: ArmedHold): void {
+		this.holds.set(session, hold)
+	}
+
+	/**
+	 * Release the hold for one session.
+	 *
+	 * Called by the reminder once the model answers the hold with a write. The
+	 * backend does not need the revision: it re-reads the notebook on the way into
+	 * `summarize`, so clearing the hold is the whole handshake — the rollover that
+	 * follows carries whatever the writer just produced.
+	 *
+	 * @param session - the session whose hold is satisfied.
+	 */
+	releaseHold(session: Session): void {
+		this.holds.delete(session)
+		this.holdDefers.delete(session)
+	}
+
+	/**
+	 * Reach {@link heldForNotebook} from tests.
+	 *
+	 * The gate itself is private because nothing in production should be able to
+	 * skip the `compactIfNeeded` decision, but the binding property is worth a
+	 * direct test: a rename on either side of the arm/release handshake would
+	 * otherwise fail silently, with one half asking and the other compacting.
+	 *
+	 * @param session - the session a rollover would act on.
+	 * @param signal - the turn's cancellation signal.
+	 * @returns whether the rollover waits for the writer.
+	 */
+	heldForTest(session: Session, signal: AbortSignal): boolean {
+		return this.heldForNotebook(session, signal)
+	}
+
+	/**
+	 * Whether a rollover must wait for the writer.
+	 *
+	 * Called ONLY from the pressure path of {@link compactIfNeeded}: a
+	 * context-overflow recovery is the provider telling us the window is already
+	 * gone, and postponing that would trade a stale notebook for a failed turn.
+	 *
+	 * @param session - the session about to be compacted.
+	 * @param signal - the turn's cancellation signal.
+	 * @returns true when the rollover should be skipped for this step.
+	 */
+	private heldForNotebook(session: Session, signal: AbortSignal): boolean {
+		const hold = this.holds.get(session)
+		const decision = decideHold({
+			hold,
+			enabled: this.notes.holdUntilNotebook.get(),
+			revision: latestNotebook(session)?.revision ?? 0,
+			defers: this.holdDefers.get(session) ?? 0,
+			maxDefers: HOLD_MAX_DEFERS,
+			aborted: signal.aborted,
+		})
+		if (decision.action === 'compact') {
+			if (hold !== undefined) this.holds.delete(session)
+			return false
+		}
+		if (decision.action === 'expire') {
+			this.ctx.logger.warn(
+				'notes-context: rollover holds for an unwritten notebook went unanswered %d times; compacting with revision %d',
+				HOLD_MAX_DEFERS,
+				hold?.revision ?? 0,
+			)
+			this.holds.delete(session)
+			this.holdDefers.set(session, 0)
+			return false
+		}
+		this.holdDefers.set(session, decision.defers)
+		this.ctx.logger.debug(
+			'notes-context: rollover postponed (%d/%d) until notebook revision above %d is written',
+			decision.defers,
+			HOLD_MAX_DEFERS,
+			hold?.revision ?? 0,
+		)
+		return true
+	}
 
 	/**
 	 * Pin the absolute rollover trigger for one routed target.
@@ -538,6 +666,42 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 		)
 		this.lockedTarget = key
 		return true
+	}
+
+	/**
+	 * Compact for one trigger, postponing a PRESSURE rollover while a notebook
+	 * hold is unanswered.
+	 *
+	 * ## Why the gate lives here and not in a listener
+	 *
+	 * `compactIfNeeded` is the single entry point every automatic trigger funnels
+	 * through — the parent's step-pressure listener, its model-switch check, and its
+	 * context-overflow recovery all call it — so a gate here covers them without
+	 * registering a second listener that could disagree with the parent about
+	 * ordering. The parent's own subclasses are expected to participate this way:
+	 * it declares `compactIfNeeded` as an overridable method, not a private hook.
+	 *
+	 * ## Why only pressure is gated
+	 *
+	 * `context-overflow` means the provider has already rejected a request for
+	 * exceeding the window. Postponing that would exchange a stale notebook for a
+	 * failed turn, so it is never held. The model-switch path also arrives as
+	 * `pressure`, but it passes `requireBelowThreshold` internally and is gated
+	 * here for the same reason as any other pressure: the checkpoint it would land
+	 * carries the notebook too.
+	 *
+	 * @param agent - agent context owning the session surface.
+	 * @param trigger - pressure or provider-confirmed overflow.
+	 * @param signal - cancellation for this step.
+	 * @returns the parent's result, or `null` when the rollover was postponed.
+	 */
+	override async compactIfNeeded(
+		agent: Agent,
+		trigger: 'pressure' | 'context-overflow',
+		signal: AbortSignal,
+	): Promise<Awaited<ReturnType<BasicCompactionEngine['compactIfNeeded']>>> {
+		if (trigger === 'pressure' && this.heldForNotebook(agent.session, signal)) return null
+		return super.compactIfNeeded(agent, trigger, signal)
 	}
 
 	/**

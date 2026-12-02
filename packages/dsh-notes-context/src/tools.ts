@@ -17,6 +17,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { MessageSource } from '@deepseek-ai/dsh-llm/message'
 import { isCompactCheckpointSource } from '@deepseek-ai/dsh-compaction'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { NOTEBOOK_TOOL_DESCRIPTION } from './brief.ts'
 import type { Config } from './config.ts'
 import {
 	CONTEXT_NOTES_TOOL_NAME,
@@ -454,8 +455,7 @@ export function registerTools(ctx: Context, cfg: Config): boolean {
 	ctx.tools.register(
 		defineTool({
 			name: CONTEXT_NOTES_TOOL,
-			description:
-				'Read or replace your persistent notebook. The notebook is a durable, model-written record that survives context rollovers: it is written into the checkpoint at each rollover, and this tool returns it whole at any time. Call with no `text` to read the current notebook, with `text` to replace it wholesale, or with an empty `text` to clear it. Keep it short and high-signal: it is a working state record, not a transcript.',
+			description: NOTEBOOK_TOOL_DESCRIPTION,
 			parameters: {
 				text: {
 					type: 'string',

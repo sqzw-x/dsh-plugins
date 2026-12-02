@@ -41,13 +41,34 @@ context_notes { text: "" }       → clear
 
 Cap: 16 KiB (UTF-8 bytes). A write past the cap is refused, never stored in part.
 
-### The reminder (once per window)
+### The reminder, and why it binds the rollover
 
-When the context usage approaches the compression threshold — within the final 32,000
-tokens before it — one reminder is injected, telling the model to update the notebook.
+Two tiers, and the second one changes when compaction actually happens:
 
-The reminder may be ignored: compaction proceeds regardless. Its purpose is to limit detail
-loss.
+| Tier | Fires when | Strength |
+|---|---|---|
+| **Advance** | inside the pre-trigger window (the lead below), once per window | Ignorable; ignoring it changes nothing |
+| **Hold** | at the trigger, while this window's notebook has not been rewritten | The backend **postpones the rollover** until the write lands |
+
+What the hold fixes: the reminder and the rollover used to be two independent clocks. The
+reminder fired on the local token estimate at pre-step; the rollover fired on the backend's
+own measurement, which prefers provider-reported usage when one exists. A provider usage
+figure that disagrees with the local estimate moves one clock without moving the other, and
+the gap between them is exactly where a rollover banks a notebook written before the last
+batch of work. Now the rollover waits for an event — the write — instead of for a number, so
+the two sides disagreeing about tokens cannot change the order.
+
+The postponement is bounded (4 consecutive deferrals): a model that will not write cannot
+stall its own window forever, and the rollover then proceeds with whatever notebook exists.
+**Context-overflow recovery is never postponed** — the provider has already rejected the
+request, and waiting would trade a stale notebook for a failed turn.
+
+The reminder and the `context_notes` tool description are one source (`src/brief.ts`) and
+describe the notebook's PURPOSE and SHAPE, not just "save your state": a rollover replaces
+everything outside the retained tail with this text, so what is neither written down nor
+cited by a `#seq` pointer into `context_history` stops being visible. The section skeleton,
+the fidelity rules (paths, commands, error strings, identifiers, numbers, and the user's own
+wording kept verbatim) and the byte bound live in both surfaces.
 
 ### The rollover (no model call)
 
@@ -95,6 +116,7 @@ about four tenths of the window on that reservation, so a high target is held by
 ceiling. That is the window's physical limit, not a configuration error; to land a target
 exactly, lower `reserveTokens`.
 | `reminderEnabled` | `true` | Whether the reminder is injected |
+| `holdUntilNotebook` | `true` | At the trigger, postpone the rollover until this window's notebook has been rewritten. Off restores the old behaviour, where the reminder and the rollover were unrelated |
 
 **The reminder position has no key.** It is derived from the trigger:
 
