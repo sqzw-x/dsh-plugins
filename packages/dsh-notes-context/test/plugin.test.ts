@@ -920,3 +920,69 @@ test('a completed rollover clears the hold it was armed against', () => {
 	session.append('compaction/end', { compactionId: 'c1', owner: null })
 	assert.equal(engine.heldForTest(session, liveSignal()), false)
 })
+
+// ---------------------------------------------------------------- no-notebook fallback
+//
+// A static template with no notebook replacing the shadowed span is not a
+// compaction, it is a truncation wearing a checkpoint's clothes: hundreds of
+// thousands of tokens become a paragraph saying nothing was recorded. So the
+// boundary falls back to the parent's own one-shot LLM summary — exactly the
+// stock behaviour this plugin replaces when a notebook DOES exist.
+
+/** Record what the parent summarizer was asked to do, without calling a provider. */
+function stubParentSummarize(engine) {
+	const calls = []
+	Object.getPrototypeOf(Object.getPrototypeOf(engine)).summarize = async function summarize(input, agent, signal) {
+		calls.push({ messages: input.messages.length })
+		return {
+			summary: [{ type: 'text', text: 'PARENT-LLM-SUMMARY' }],
+			rawOutput: [{ type: 'text', text: 'PARENT-LLM-SUMMARY' }],
+			llmStreamCall: true,
+			provider: 'p',
+			model: 'm',
+		}
+	}
+	return calls
+}
+
+/** Minimal replayed-input stand-in; only its length is read. */
+function replay(count) {
+	return { messages: Array.from({ length: count }, () => ({ role: 'user', content: [] })) }
+}
+
+test('no notebook falls back to the parent LLM summary', async () => {
+	const { engine } = newEngine()
+	const calls = stubParentSummarize(engine)
+	const session = newSession('fallback-1')
+	const result = await engine.summarizeForTest(replay(3), { session })
+	assert.equal(calls.length, 1, 'the parent summarizer must be called exactly once')
+	assert.equal(calls[0].messages, 3, 'and must receive the replayed input')
+	assert.equal(result.llmStreamCall, true, 'the durable record must show a provider call happened')
+	assert.equal(result.summary[0].text, 'PARENT-LLM-SUMMARY')
+})
+
+test('a notebook on record keeps the zero-call boundary', async () => {
+	const { engine } = newEngine()
+	const calls = stubParentSummarize(engine)
+	const session = newSession('fallback-2')
+	writeNotebook(session, 'THE NOTEBOOK', writeOptions())
+	const result = await engine.summarizeForTest(replay(3), { session })
+	assert.equal(calls.length, 0, 'a notebook means no provider call at all')
+	assert.equal(result.llmStreamCall, undefined, 'a static rollover must not claim a provider call')
+	assert.equal(result.summary[0].text.includes('THE NOTEBOOK'), true)
+	assert.equal(result.summary[0].text.includes('PARENT-LLM-SUMMARY'), false)
+})
+
+test('an empty notebook still counts as a notebook', async () => {
+	// Clearing the notebook is a revision, not a deletion: the model said "nothing
+	// to record here", which is a deliberate answer rather than a missing one. Only
+	// the complete absence of a revision falls back.
+	const { engine } = newEngine()
+	const calls = stubParentSummarize(engine)
+	const session = newSession('fallback-3')
+	writeNotebook(session, '', writeOptions())
+	assert.notEqual(latestNotebook(session), undefined)
+	const result = await engine.summarizeForTest(replay(2), { session })
+	assert.equal(calls.length, 0, 'an explicitly cleared notebook must not trigger the fallback')
+	assert.equal(result.llmStreamCall, undefined)
+})

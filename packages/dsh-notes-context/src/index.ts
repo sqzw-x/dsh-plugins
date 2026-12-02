@@ -12,6 +12,16 @@
  * No model call happens at a boundary, so a rollover cannot hallucinate, cannot
  * fail on a provider error, and costs nothing.
  *
+ * ## The fallback is the stock behaviour, not a degraded one
+ *
+ * The zero-call boundary is only worth having because the notebook projection
+ * carries what the session needs to continue. With no notebook on record there is
+ * nothing to project, and a static template would turn the boundary into a plain
+ * truncation of the earlier transcript. So the engine falls back to the parent's
+ * own LLM summary in exactly that case — the same one extra request an unmodified
+ * harness spends. A session that cannot write notes (a subagent with a restricted
+ * toolset) therefore degrades to stock behaviour rather than to something worse.
+ *
  * Everything else about compaction is deliberately inherited from the base
  * backend: pressure policy, retention, tool-call pairing and the durable
  * `compaction/*` transaction all stay the parent's. See `engine.ts`.

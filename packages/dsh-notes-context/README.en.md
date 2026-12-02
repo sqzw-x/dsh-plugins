@@ -86,11 +86,21 @@ cited by a `#seq` pointer into `context_history` stops being visible. The sectio
 the fidelity rules (paths, commands, error strings, identifiers, numbers, and the user's own
 wording kept verbatim) and the byte bound live in both surfaces.
 
-### The rollover (no model call)
+### The rollover (no model call, when a notebook exists)
 
 At the trigger, the plugin reuses the built-in retention policy and replaces only the
 summarizing step: it writes a fixed transition text plus the current notebook. No model
 call is made.
+
+**With no notebook at all, the boundary falls back to the built-in model summary.** If this
+session never had a notebook — a subagent whose toolset excludes `context_notes`, say — the
+plugin does not substitute the static template. That would trade hundreds of thousands of
+tokens for a paragraph saying nothing was recorded: a truncation, not a compaction. Instead
+the stock extra request runs and the model summarizes, which is exactly the behaviour of an
+unmodified harness.
+
+The cost is one extra request at that boundary; what it buys is a span that was genuinely
+condensed rather than discarded.
 
 ### Raw history read-back `context_history`
 

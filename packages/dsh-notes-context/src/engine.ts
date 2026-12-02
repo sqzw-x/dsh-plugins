@@ -223,36 +223,54 @@ interface StaticSummarizationInput {
  * `ctx.llm.stream()` call, and claiming one would be a false durable record in
  * the `compaction/summary` event.
  */
-interface StaticSummaryResult {
+type StaticSummaryResult = {
 	/** Safe, text-only summary content. */
 	summary: ContentBlock[]
 	/** Route label recorded on the durable `compaction/summary` event. */
 	provider: string
 	/** Model label recorded on the durable `compaction/summary` event. */
 	model: string
-	/** Absent: no generation happened, so no generation cap applied. */
+	/** Absent on the static arm: no generation happened, so no cap applied. */
 	maxTokens?: number
-	/** Absent: no provider was called, so no usage was reported. */
+	/** Absent on the static arm: no provider was called, so no usage was reported. */
 	usage?: TokenUsage
-	/** Complete output from an unmarked summarizer; this engine's output is its summary. */
-	rawOutput?: ContentBlock[]
-	/** An unmarked result does not identify a call through this context's LLM seam. */
-	llmStreamCall?: never
-}
+} & (
+	| {
+		/** Complete provider output before the text-only projection. */
+		rawOutput: ContentBlock[]
+		/**
+		 * Identifies exactly one call through this context's `ctx.llm.stream()`.
+		 *
+		 * Only the fallback arm sets this: the parent's own summarizer ran. A static
+		 * rollover must NOT set it, because that would record a provider call in the
+		 * durable `compaction/summary` event that never happened.
+		 */
+		llmStreamCall: true
+	}
+	| {
+		/** This engine's own checkpoint body; an unmarked result's output IS its summary. */
+		rawOutput?: ContentBlock[]
+		/** An unmarked result does not identify a call through this context's LLM seam. */
+		llmStreamCall?: never
+	}
+)
 
 /**
- * Stated when a rollover happens with no notebook on record.
+ * Why a rollover with no notebook on record falls back to the parent's summarizer.
  *
- * Deliberately not configurable and deliberately explicit: the whole point of
- * this engine is that the boundary is not a model summary, so the model must be
- * told plainly that nothing recorded the earlier context rather than being left
- * to infer that a summary exists.
- */
-const NO_NOTEBOOK_NOTE = [
-	'No persistent notebook was recorded in this session before the rollover.',
-	'Nothing condensed the earlier transcript: recover whatever is still needed from the retained',
-	'recent tail and from raw history at context_history.',
-].join('\n')
+ * A static template with no notebook replacing the earlier span is not a
+ * compaction at all — it is a plain truncation that swaps hundreds of thousands
+ * of tokens for a paragraph saying "nothing was recorded". The model then has to
+ * spend several `context_history` calls rebuilding state it could have been given
+ * outright. So the notebook projection is what buys the zero-call boundary, and
+ * its absence is exactly the case where the parent's one-shot LLM summary is the
+ * better trade: one extra request against a boundary that actually carries the
+ * work forward.
+ *
+ * This is the same trade the unmodified harness makes. Restoring it here means a
+ * session that cannot write notes — a subagent with a restricted toolset, or a
+ * profile with the notebook switched off — degrades to the stock behaviour rather
+ * than to a worse one.
 
 /**
  * How many consecutive rollovers may be postponed for an unanswered notebook hold.
@@ -528,6 +546,22 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 	}
 
 	/**
+	 * Reach the summarizer from tests.
+	 *
+	 * `summarize` is `protected` on the parent — deliberately, since it is the sole
+	 * subclass hook and nothing outside the class should call it in production.
+	 * The fallback branch is the one behaviour that cannot be observed through the
+	 * public surface without a provider, so it gets a seam.
+	 *
+	 * @param input - replayed conversation prefix.
+	 * @param agent - owning agent, supplying the session whose notebook is read.
+	 * @returns the summary result the real boundary would commit.
+	 */
+	summarizeForTest(input: StaticSummarizationInput, agent: Agent): Promise<StaticSummaryResult> {
+		return this.summarize(input, agent)
+	}
+
+	/**
 	 * Reach {@link heldForNotebook} from tests.
 	 *
 	 * The gate itself is private because nothing in production should be able to
@@ -740,10 +774,22 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 		signal?.throwIfAborted()
 		const notebook = latestNotebook(agent.session)
 		signal?.throwIfAborted()
+		if (notebook === undefined) {
+			/* No notebook, no reason for a zero-call boundary. The parent's
+			 * summarizer condenses the shadowed span into a checkpoint that actually
+			 * carries the work forward; a static template would carry a note saying
+			 * nothing was recorded, which is a truncation wearing a checkpoint's
+			 * clothes. See {@link noNotebookFallback} for the trade. */
+			this.ctx.logger.debug(
+				'notes-context: no notebook on record; falling back to the parent summarizer over %d replayed messages',
+				input.messages.length,
+			)
+			return this.noNotebookFallback(input, agent, signal)
+		}
 		this.ctx.logger.debug(
 			'notes-context: static rollover over %d replayed messages (notebook revision %s)',
 			input.messages.length,
-			notebook?.revision ?? 'none',
+			notebook.revision,
 		)
 		const summary: ContentBlock[] = [{ type: 'text', text: this.staticSummary(notebook, this.projectionCap(input)) }]
 		signal?.throwIfAborted()
@@ -755,19 +801,52 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 	}
 
 	/**
+	 * Run the parent's one-shot LLM summary for a rollover with no notebook.
+	 *
+	 * `super.summarize` is the parent's own implementation
+	 * (`dsh-compaction-basic/lib/index.js:292-338`): it replays the conversation
+	 * prefix and appends the compaction instruction as a final user message, so the
+	 * provider's warm prefix cache is reused and the only novel input is that
+	 * instruction. That is precisely the stock harness behaviour this plugin
+	 * replaces when a notebook exists, and precisely what it should restore when one
+	 * does not.
+	 *
+	 * Failures propagate unchanged. A rolled-back summarizer that silently returns
+	 * `null` would let the caller commit an empty checkpoint, which is worse than
+	 * the honest failure the parent already reports and recovers from
+	 * (`compaction/summary-error`).
+	 *
+	 * @param input - the replayed conversation prefix the parent priced.
+	 * @param agent - the owning agent, supplying the routed summary target.
+	 * @param signal - optional cancellation, forwarded to the provider call.
+	 * @returns the parent's summary result, carrying `llmStreamCall: true`.
+	 */
+	private noNotebookFallback(
+		input: StaticSummarizationInput,
+		agent: Agent,
+		signal?: AbortSignal,
+	): Promise<StaticSummaryResult> {
+		/* `super.summarize` is declared on the parent and is reachable here because
+		 * this class overrides it; the cast is unnecessary and the call is typed. */
+		return super.summarize(input, agent, signal)
+	}
+
+	/**
 	 * Compose the model-visible checkpoint body.
 	 *
 	 * Every field is read through `.get()` here, at the point of use, so a value
 	 * committed by `loader/volatile-update` is picked up by the very next
 	 * rollover — the template and the notebook cap included.
 	 *
-	 * @param notebook - the latest notebook revision, when one exists.
+	 * Only called with a notebook on record: the no-notebook case falls back to the
+	 * parent's LLM summary instead, which is why this takes a non-optional state.
+	 *
+	 * @param notebook - the latest notebook revision.
 	 * @param maxChars - the projection cap resolved for THIS rollover.
 	 * @returns the rollover template followed by the notebook projection.
 	 */
-	private staticSummary(notebook: NotebookState | undefined, maxChars: number): string {
+	private staticSummary(notebook: NotebookState, maxChars: number): string {
 		const rolloverText = this.notes.rolloverText.get()
-		if (notebook === undefined) return `${rolloverText}\n\n${NO_NOTEBOOK_NOTE}`
 		const capped = capChars(notebook.text, maxChars)
 		return `${rolloverText}\n\n${notebookBlock(capped)}`
 	}
