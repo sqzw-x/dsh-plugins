@@ -88,43 +88,52 @@ export const NOTEBOOK_TOOL_DESCRIPTION = [
 ].join('\n')
 
 /**
- * Which reminder is due.
+ * Which of the two reminders is due.
  *
- * `advance` is the early notice inside the pre-rollover band: refresher
- * information, no guarantee attached. `hold` is the binding one — the rollover
- * is already due and the backend is deliberately postponing it until this write
- * lands, so the next step compacts whatever the notebook says.
+ * There is exactly one moment at which this plugin asks for a notebook: the
+ * rollover is already due, and the backend is postponing it until the write
+ * lands. A separate early "heads-up" tier was removed — it made the model write
+ * twice per window (the hold re-asks anyway) and the notes it produced went stale
+ * again over the whole lead before the boundary arrived.
+ *
+ * - `hold` — the first ask of the window, carrying the full brief.
+ * - `nudge` — a later step of the SAME hold. The model has already been told
+ *   everything, so repeating the brief would cost a few hundred tokens per step
+ *   and read as "this is the message I already handled". Naming the changed
+ *   state — still held — is both cheaper and more likely to be acted on.
  */
-export type ReminderKind = 'advance' | 'hold'
+export type ReminderKind = 'hold' | 'nudge'
 
 /**
  * Compose a reminder body.
  *
- * @param kind - early notice or the binding hold, see {@link ReminderKind}.
+ * The first ask of a window carries the whole brief; every later step of the same
+ * hold carries one line. Repeating the brief was the alternative, and it is worse
+ * on both counts: a few hundred tokens per step against roughly forty, and the
+ * same text arriving again reads as a message already dealt with rather than as
+ * an outstanding obligation.
+ *
+ * @param kind - first ask or a repeat of the same hold, see {@link ReminderKind}.
  * @param maxBytes - the configured notebook byte bound, stated so the model can
  *   budget the text instead of discovering the cap through a rejected write.
  * @returns the reminder text, unwrapped: the caller frames it as its own message.
  */
 export function reminderText(kind: ReminderKind, maxBytes: number): string {
-	const head = kind === 'hold'
-		? [
-			'Your context is over the rollover threshold and compaction is being HELD for you.',
-			'The next step will replace everything older than the recent tail with one checkpoint built from your notebook, and this is the last step before that happens.',
-			'Anything not written below — and not cited by a `#seq` pointer into context_history — stops being visible to you after this step.',
-		]
-		: [
-			'Your context window is approaching its rollover threshold.',
-			'The next rollover replaces everything older than the recent tail with one checkpoint built from your notebook.',
-			'Anything not written below — and not cited by a `#seq` pointer into context_history — stops being visible to you after it.',
-		]
-	const action = kind === 'hold'
-		? `Call context_notes now with the complete replacement text (limit ${String(maxBytes)} bytes), then continue the task. This is not optional: the rollover waits for this call.`
-		: `Rewrite the notebook now with context_notes, as a complete replacement (limit ${String(maxBytes)} bytes).`
+	if (kind === 'nudge') {
+		return [
+			'<context-window-reminder>',
+			'Compaction is still held: the notebook has not been rewritten since the rollover became due.',
+			`Call context_notes now with the complete replacement text (limit ${String(maxBytes)} bytes).`,
+			'</context-window-reminder>',
+		].join('\n')
+	}
 	return [
 		'<context-window-reminder>',
-		...head,
+		'Your context is over the rollover threshold and compaction is being HELD for you.',
+		'The next step will replace everything older than the recent tail with one checkpoint built from your notebook, and this is the last step before that happens.',
+		'Anything not written below — and not cited by a `#seq` pointer into context_history — stops being visible to you after this step.',
 		'',
-		action,
+		`Call context_notes now with the complete replacement text (limit ${String(maxBytes)} bytes), then continue the task. This is not optional: the rollover waits for this call.`,
 		'',
 		SECTION_BLOCK,
 		'',

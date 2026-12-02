@@ -3,12 +3,15 @@
  *
  * ## One listener, one job
  *
- * When measured pressure enters the configured band `[threshold - lead,
- * threshold)`, tell the model once — and only once per context window — to bring
- * its persistent notebook up to date before the boundary. The band is disjoint
- * from the parent's own trigger, which fires at or above `threshold`
- * (`dsh-compaction-basic/lib/index.js:941`), so a reminder and a rollover can
- * never describe the same step.
+ * When measured pressure reaches the rollover threshold, ask the model for a
+ * fresh notebook and ARM THE HOLD that makes this plugin's backend postpone the
+ * rollover until the write lands. The two actions are one decision: the ask is
+ * what gives the hold its meaning, and the hold is what gives the ask its force.
+ *
+ * The listener runs with `{ prepend: true }`, so its measurement happens before
+ * the parent's pressure listener calls `compactIfNeeded` inside `next()`. That
+ * ordering is what lets the hold be armed for the very step that would otherwise
+ * compact — arming afterwards would be a step too late.
  *
  * Nothing else is injected. In particular there is no post-rollover repair of the
  * notebook message: the checkpoint that lands on the boundary carries the whole
@@ -46,7 +49,7 @@ import { SessionSeq as toSessionSeq } from '@deepseek-ai/dsh-session'
  * whatever mounts the meter. */
 import type {} from '@deepseek-ai/dsh-token-meter'
 import { reminderText, type ReminderKind } from './brief.ts'
-import { resolveReminderBand, type Config as NotesLiveConfig } from './config.ts'
+import type { Config as NotesLiveConfig } from './config.ts'
 import { asPressurePolicySource, readPressurePolicy, resolveThresholdTokens } from './engine.ts'
 import type { PressurePolicySource } from './engine.ts'
 import { reminderMessage } from './inject.ts'
@@ -78,11 +81,12 @@ interface ReminderState {
 	/** True between an unmatched `compaction/start` and its `compaction/end`. */
 	compacting: boolean
 	/**
-	 * Boundary whose early (non-binding) notice was already delivered.
+	 * Boundary whose full-brief ask was already delivered.
 	 *
-	 * The advance notice costs the model nothing if it is ignored, so it is sent
-	 * once per window and then never repeated. The binding hold is tracked
-	 * separately, because it is re-armed every step until it is answered.
+	 * Records which reminder text the model has seen for this window, so the
+	 * second and later asks can be one-line nudges instead of the whole brief.
+	 * Distinct from {@link holdBoundary}, which is what the BACKEND reads and what
+	 * a boundary change resets.
 	 */
 	remindedBoundary: number | undefined
 	/**
@@ -161,16 +165,17 @@ function recoverBoundary(session: Session, state: ReminderState): void {
 /**
  * Which reminder, if any, this step should carry.
  *
- * Two tracks, and only the second one binds:
+ * One tier, two texts. Pressure is at or past the threshold, so the backend is
+ * about to compact; the reminder asks for a notebook and arms the hold that makes
+ * the backend postpone (see `NotesCompactionEngine.compactIfNeeded`).
  *
- * - **advance** — inside the pre-rollover band and not yet noticed this window.
- *   Fires once, and changes nothing if the model ignores it.
- * - **hold** — pressure is at or past the threshold and the backend is therefore
- *   about to compact, but the notebook is older than this window's reminder. The
- *   backend postpones that rollover (see `NotesCompactionEngine.compactIfNeeded`)
- *   and this step carries the binding ask instead. It is re-emitted on every such
- *   step until the model writes, so the ask cannot be lost in a step the model
- *   spends entirely on tool calls.
+ * - **hold** — the window's first ask, carrying the full brief.
+ * - **nudge** — every later deferred step of the same hold, carrying one line.
+ *   Re-emitted until the model writes, so a step spent entirely on tool calls
+ *   cannot silently pass the only ask the model gets.
+ *
+ * There is deliberately no earlier "heads-up" tier: the hold asks at the trigger
+ * regardless, so an advance notice only added a second full write per window.
  *
  * Pressure is measured **before** the remainder of the waterfall runs, because
  * the parent's automatic compaction runs inside `next()`
@@ -252,35 +257,34 @@ async function planReminder(
 	const thresholdTokens = state.thresholdTokens
 	if (thresholdTokens === undefined) return undefined
 
+	/* Below the trigger there is nothing to ask for. This plugin deliberately has
+	 * no early "heads-up" tier: the hold at the trigger asks anyway, so an earlier
+	 * notice only bought a second full write per window — and a notebook that went
+	 * stale again over the whole lead before the boundary arrived. */
+	if (tokens < thresholdTokens) return undefined
+	if (!config.holdUntilNotebook.get()) return undefined
+
 	const revision = latestNotebook(session)?.revision ?? 0
 
-	/* At or past the threshold: the backend is going to compact on this very step
-	 * unless it is held. The hold is what makes the reminder binding — the write
-	 * and the rollover then happen in that order, in adjacent steps, rather than
-	 * whenever each clock happens to fire. */
-	if (tokens >= thresholdTokens) {
-		if (!config.holdUntilNotebook.get()) return undefined
-		/* Nothing has been written during this window yet, so an armed hold has
-		 * already gone out and gone unanswered. Re-sending it on every step would
-		 * keep re-arming the hold against the same stale revision, which is how a
-		 * model that never writes would postpone its own rollover until the window
-		 * overflowed. Injection therefore happens once per window; the backend's
-		 * own deferral budget is what eventually gives up. */
-		if (state.holdBoundary === state.boundary) return undefined
+	/* The backend is going to compact on this very step unless it is held. Asking
+	 * here, arming the hold, and letting `compactIfNeeded` decline is what makes
+	 * the write and the rollover adjacent events rather than two clocks that
+	 * nearly agree. */
+	if (state.holdBoundary !== state.boundary) {
+		/* First ask of this window, and the only one carrying the full brief. */
 		state.holdBoundary = state.boundary
 		state.holdRevision = revision
 		state.remindedBoundary = state.boundary
 		return { kind: 'hold', boundary: state.boundary, revision }
 	}
 
-	/* The lead is derived from the threshold, exactly as upstream derives it, so
-	 * there is nothing to read live here and no field to clamp. */
-	const band = resolveReminderBand(thresholdTokens)
-	if (tokens < band.start) return undefined
-	/* Once per window, and never twice: an advance notice that is ignored costs
-	 * the model a line and nothing else. */
-	if (state.remindedBoundary === state.boundary) return undefined
-	return { kind: 'advance', boundary: state.boundary, revision }
+	/* The hold is armed and unanswered. Re-ask on every deferred step — one line,
+	 * because the brief above is already in context — so a step the model spends
+	 * entirely on a long tool call does not silently pass the only ask it gets.
+	 * Re-arming does NOT reset the backend's deferral budget: `armHold` touches the
+	 * hold only, never the counter, so this cannot become an unbounded postponement. */
+	if (revision > (state.holdRevision ?? 0)) return undefined
+	return { kind: 'nudge', boundary: state.boundary, revision }
 }
 
 /**
@@ -408,10 +412,9 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
 			if (decision.messages.length === 0) return decision
 
 			if (plan === undefined) return decision
-			/* The advance notice is once per window. The binding hold is re-armed on
-			 * every unanswered step and re-injected with it, so a model that spends
-			 * the step on tool calls still sees the ask before the rollover lands. */
-			if (plan.kind === 'advance') state.remindedBoundary = plan.boundary
+			/* Both kinds are injected. The first ask carries the full brief; each
+			 * later step of the same hold carries one line, so a step spent entirely
+			 * on a long tool call cannot silently pass the only ask the model gets. */
 			return {
 				...decision,
 				messages: [...decision.messages, reminderMessage(reminderText(plan.kind, config.maxNotebookBytes.get()))],

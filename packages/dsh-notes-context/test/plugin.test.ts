@@ -30,8 +30,6 @@ import {
 	notebookBlock,
 	notebookBytes,
 	reminderText,
-	resolveReminderBand,
-	resolveReminderLeadTokens,
 	readHistory,
 	resolveReserveTokens,
 	unwrapNotebookBlock,
@@ -79,40 +77,17 @@ test('notebookBytes measures UTF-8 bytes, not UTF-16 code units', () => {
 	assert.equal(notebookBytes('😀'), 4)
 })
 
-// ---------------------------------------------------------------- reminder band
+// ---------------------------------------------------------------- reminder tiers
+//
+// There is no pre-trigger band any more. The advance tier and its derived lead were
+// removed together: the hold at the trigger asks for the notebook anyway, so an
+// earlier notice only produced a second full write per window plus a notebook that
+// went stale again over the whole lead. What replaces it is asserted with the brief.
 
-test('resolveReminderBand derives the lead with the upstream formula', () => {
-	// The lead is DERIVED, not configured: min(32000, max(8192, floor(threshold * 0.125))).
-	// 800k -> raw 100k -> capped at the 32000 ceiling.
-	assert.deepEqual(resolveReminderBand(800_000), { start: 768_000, end: 800_000 })
-	// A small threshold clamps up to the 8192 floor: 10k -> raw 1250 -> 8192.
-	assert.deepEqual(resolveReminderBand(10_000), { start: 1_808, end: 10_000 })
-	// The headline example: an absolute 450k trigger reminds at 418k.
-	assert.deepEqual(resolveReminderBand(450_000), { start: 418_000, end: 450_000 })
-	// The band scales with the threshold, and the lead never exceeds it.
-	for (const threshold of [200_000, 850_000, 1_000_000, 2_000_000]) {
-		const band = resolveReminderBand(threshold)
-		assert.ok(band.start >= 0, `band start stays non-negative at ${threshold}`)
-		assert.ok(band.start < band.end, `band is non-empty at ${threshold}`)
-	}
-})
-
-test('resolveReminderBand is the empty band for a non-positive threshold', () => {
-	assert.deepEqual(resolveReminderBand(0), { start: 0, end: 0 })
-	assert.deepEqual(resolveReminderBand(-5), { start: 0, end: 0 })
-	assert.deepEqual(resolveReminderBand(Number.NaN), { start: 0, end: 0 })
-	assert.deepEqual(resolveReminderBand(Number.POSITIVE_INFINITY), { start: 0, end: 0 })
-})
-
-test('resolveReminderLeadTokens matches the upstream derivation at its boundaries', () => {
-	// Below the floor's crossover the lead is flat at 8192...
-	assert.equal(resolveReminderLeadTokens(100), 8192)
-	assert.equal(resolveReminderLeadTokens(65_535), 8192)
-	// ...then follows the fraction until the ceiling takes over.
-	assert.equal(resolveReminderLeadTokens(200_000), 25_000)
-	assert.equal(resolveReminderLeadTokens(450_000), 32_000)
-	assert.equal(resolveReminderLeadTokens(1_000_000), 32_000)
-	assert.equal(resolveReminderLeadTokens(Number.NaN), 8192)
+test('the reminder vocabulary has no pre-trigger tier left', async () => {
+	const mod = await import('../lib/index.js')
+	assert.equal('resolveReminderBand' in mod, false, 'the band helper must be gone, not merely unused')
+	assert.equal('resolveReminderLeadTokens' in mod, false)
 })
 
 test('resolveReserveTokens derives the upstream reserve unless one is set', () => {
@@ -818,25 +793,35 @@ test('a disabled hold or an aborted turn compacts immediately', () => {
 
 // ---------------------------------------------------------------- the brief
 
-test('the reminder states the purpose, the sections, and the byte bound', () => {
+test('the first ask states the purpose, the sections, and the byte bound', () => {
 	// A reminder that only says "save your state" produces prose recaps. The three
-	// things that make it produce a resume-able index are all in the text.
-	for (const kind of ['advance', 'hold']) {
-		const text = reminderText(kind, 16384)
-		assert.equal(text.includes('16384'), true, `${kind} must state the byte bound`)
-		for (const section of NOTEBOOK_SECTIONS) {
-			assert.equal(text.includes(section), true, `${kind} must carry ${section}`)
-		}
-		assert.equal(text.includes('context_history'), true, `${kind} must point at raw history`)
+	// things that make it produce a resume-able index are all in the first ask —
+	// which is now the ONLY place the brief is delivered.
+	const text = reminderText('hold', 16384)
+	assert.equal(text.includes('16384'), true, 'must state the byte bound')
+	for (const section of NOTEBOOK_SECTIONS) {
+		assert.equal(text.includes(section), true, `must carry ${section}`)
 	}
+	assert.equal(text.includes('context_history'), true, 'must point at raw history')
+	// And it must say what a rollover costs, or the ask reads as optional bookkeeping.
+	assert.equal(text.includes('HELD'), true)
+	assert.equal(text.includes('stops being visible'), true)
 })
 
-test('the binding hold says it is binding, the advance notice does not', () => {
-	assert.equal(reminderText('hold', 16384).includes('HELD'), true)
-	assert.equal(reminderText('advance', 16384).includes('HELD'), false)
-	// Both must say what a rollover costs, or the ask reads as optional bookkeeping.
-	for (const kind of ['advance', 'hold']) {
-		assert.equal(reminderText(kind, 16384).includes('stops being visible'), true)
+test('a repeat ask is one line, not the whole brief again', () => {
+	// The whole point of the second tier: the model already has the brief in
+	// context, so repeating it costs a few hundred tokens per deferred step and
+	// reads as a message it already handled.
+	const nudge = reminderText('nudge', 16384)
+	const hold = reminderText('hold', 16384)
+	assert.ok(nudge.length < hold.length / 3, `nudge (${nudge.length}) must be far shorter than hold (${hold.length})`)
+	// It still has to name the obligation and the call, or it is just noise.
+	assert.equal(nudge.includes('context_notes'), true)
+	assert.equal(nudge.includes('16384'), true)
+	assert.equal(nudge.includes('still held'), true)
+	// And it must NOT re-teach the structure: that would defeat the saving.
+	for (const section of NOTEBOOK_SECTIONS) {
+		assert.equal(nudge.includes(section), false, 'the nudge must not repeat the section list')
 	}
 })
 

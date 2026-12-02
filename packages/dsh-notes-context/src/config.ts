@@ -97,33 +97,12 @@ export const DEFAULT_RESERVE_TOKENS = 16384
 /** Fraction of the window omp reserves, used when `reserveTokens` is left unset. */
 const RESERVE_WINDOW_FRACTION = 0.15
 
-/** omp's derivation for the approaching-rollover lead. See {@link resolveReminderLeadTokens}. */
-const LEAD_FRACTION = 0.125
-const LEAD_MIN_TOKENS = 8192
-const LEAD_MAX_TOKENS = 32000
-
-/**
- * The approaching-rollover lead, derived exactly as omp derives it
- * (`packages/coding-agent/src/session/speculation-lead.ts`):
- *
- * ```
- * lead = min(32000, max(8192, floor(thresholdTokens × 0.125)))
- * ```
- *
- * Derived rather than configured, for the reason the upstream comment gives: a
- * fixed gap would be 200k tokens on a 1M model and useless on a 32k one, so the
- * band scales with the threshold. The floor stops tiny windows from reminding on
- * every step; the cap bounds how much history the rollover misses, because the
- * retained tail grows by at most ~lead tokens between the reminder and the
- * boundary it precedes.
- *
- * @param thresholdTokens - the token count at which a rollover becomes eligible.
- * @returns the lead, in tokens.
- */
-export function resolveReminderLeadTokens(thresholdTokens: number): number {
-	if (!Number.isFinite(thresholdTokens) || thresholdTokens <= 0) return LEAD_MIN_TOKENS
-	return Math.min(LEAD_MAX_TOKENS, Math.max(LEAD_MIN_TOKENS, Math.floor(thresholdTokens * LEAD_FRACTION)))
-}
+/* The pre-trigger "lead" band and its `resolveReminderBand` helper were removed
+ * together with the advance tier. Nothing reads a lead any more: the reminder
+ * fires AT the trigger, and the backend's hold keeps the rollover from running
+ * first. `LEAD_MAX_TOKENS` also documented the upper bound on how much work could
+ * slip between a notice and the boundary; that quantity is now zero by
+ * construction, so the derived band had no remaining consumer. */
 
 /**
  * omp's reserve for one window: `max(floor(window × 0.15), 16384)`.
@@ -331,37 +310,6 @@ export const Config: Schema<ResolvedConfigValues, Config> = Schema.object({
  * typing, so the plain input type satisfies it.
  */
 export const NotesConfig: Schema<ResolvedConfigValues, Config> = Config
-
-/** Half-open token band `[start, end)` in which the reminder should fire. */
-export interface ReminderBand {
-	/** Token count at which the band opens. */
-	readonly start: number
-	/** Token count at which the band closes — the rollover threshold itself. */
-	readonly end: number
-}
-
-/**
- * Derive the reminder band from a rollover threshold.
- *
- * The band is `[threshold − lead, threshold)`, where `lead` is DERIVED by
- * {@link resolveReminderLeadTokens} rather than configured — upstream exposes no
- * setting for it either. There is therefore no knob to clamp and no inverted
- * pair to defend against: the lead is always positive and never exceeds the
- * threshold, because the fraction is ≤ 1 and the floor is applied to a
- * non-negative threshold.
- *
- * Pure: no I/O, no clock, no hidden state, so it is safe to call from a render
- * or decision path. It never throws: a non-finite or non-positive
- * `thresholdTokens` yields the empty band `{ start: 0, end: 0 }`.
- *
- * @param thresholdTokens - token count at which a rollover becomes eligible.
- * @returns the half-open band.
- */
-export function resolveReminderBand(thresholdTokens: number): ReminderBand {
-	if (!Number.isFinite(thresholdTokens) || thresholdTokens <= 0) return { start: 0, end: 0 }
-	const end = Math.round(thresholdTokens)
-	return { start: Math.max(0, end - resolveReminderLeadTokens(end)), end }
-}
 
 /**
  * Extract the base engine's own configuration keys as PLAIN values.

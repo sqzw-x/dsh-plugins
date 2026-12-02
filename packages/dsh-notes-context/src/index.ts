@@ -55,8 +55,6 @@ export { Config, type ResolvedPluginConfig } from './schema.ts'
 export {
 	DEFAULT_ROLLOVER_TEMPLATE,
 	baseEngineConfig,
-	resolveReminderBand,
-	resolveReminderLeadTokens,
 	resolveReserveTokens,
 } from './config.ts'
 export { NOTEBOOK_SECTIONS, NOTEBOOK_TOOL_DESCRIPTION, reminderText } from './brief.ts'
