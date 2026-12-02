@@ -112,7 +112,6 @@ test('the composed schema fills base compaction defaults and plugin defaults', (
 	// The projection cap defaults to the notebook's own bound, so a notebook the writer
 	// accepted is projected whole: truncation needs a profile to lower this explicitly.
 	assert.equal(resolved.notebookSummaryMaxChars.get(), resolved.maxNotebookBytes.get())
-	assert.equal(resolved.reminderEnabled.get(), true)
 	assert.equal(resolved.rolloverText.get(), DEFAULT_ROLLOVER_TEMPLATE)
 	// Base-engine-owned: composed in, so a user configures them on the same row.
 	assert.equal(resolved.modelPolicies.length, 0)
@@ -432,7 +431,6 @@ test('documented defaults are unchanged and readable through .get()', () => {
 	// The projection cap defaults to the notebook's own bound, so a notebook the writer
 	// accepted is projected whole: truncation needs a profile to lower this explicitly.
 	assert.equal(resolved.notebookSummaryMaxChars.get(), resolved.maxNotebookBytes.get())
-	assert.equal(resolved.reminderEnabled.get(), true)
 	assert.equal(resolved.enabled.get(), true)
 	assert.equal(resolved.thresholdTokens.get(), -1)
 	assert.equal(resolved.keepRecentTokens.get(), 20000)
@@ -899,12 +897,19 @@ test('an unanswered hold expires instead of stalling the session forever', () =>
 	assert.deepEqual(decisions, [true, true, true, true, false])
 })
 
-test('disabling the hold restores the old unconditional rollover', () => {
-	const { engine } = newEngine({ holdUntilNotebook: false })
-	const session = newSession('wired-4')
-	writeNotebook(session, 'STALE', writeOptions())
-	engine.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
-	assert.equal(engine.heldForTest(session, liveSignal()), false)
+test('the master switch also stops an armed hold from postponing', () => {
+	// There is one switch, so it has to cover both halves: with the plugin switched
+	// off live, a hold armed a moment earlier must not keep postponing rollovers
+	// that nothing is asking the model to refresh for.
+	// Compare the same hold under both settings, one fresh session each.
+	const armed = (engine, id) => {
+		const session = newSession(id)
+		writeNotebook(session, 'STALE', writeOptions())
+		engine.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
+		return engine.heldForTest(session, liveSignal())
+	}
+	assert.equal(armed(newEngine().engine, 'wired-4a'), true, 'enabled: the hold postpones')
+	assert.equal(armed(newEngine({ enabled: false }).engine, 'wired-4b'), false, 'disabled: it must not')
 })
 
 test('a completed rollover clears the hold it was armed against', () => {

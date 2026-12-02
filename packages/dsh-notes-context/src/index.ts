@@ -47,10 +47,18 @@
  *
  * ## Disabling
  *
- * `enabled: false` unregisters the tools and the reminder. The engine stays
- * mounted, so rollover keeps using the static template — that is intentional: a
- * notebook half switched off should not silently revert the process to LLM
- * summarization.
+ * `enabled: false` unregisters the tools and the reminder, and the engine stops
+ * honouring an armed hold (so a rollover is never postponed by a half that no
+ * longer asks for a notebook). With no notebook being written, the engine then
+ * falls back to the parent's LLM summary — the stock behaviour — rather than
+ * truncating the span behind a static template.
+ *
+ * There is deliberately **one** switch. Asking for a notebook and waiting for it
+ * are two halves of one decision: a reminder whose result the rollover ignores is
+ * tokens spent for nothing, and a hold with nothing asking the model to write is a
+ * rolled-over session stuck waiting for a message that will never arrive. Exposing
+ * them separately would let a profile configure exactly those two broken
+ * combinations.
  *
  * @module dsh-notes-context
  */
@@ -123,9 +131,8 @@ export function apply(ctx: Context, config: ResolvedPluginConfig): void {
 	registerNotesReminder(ctx, config)
 
 	ctx.logger.info(
-		'notes-context: notebook tools registered (cap %d bytes, reminder %s)',
+		'notes-context: notebook tools registered (cap %d bytes, rollover bound to the notebook write)',
 		config.maxNotebookBytes.get(),
-		config.reminderEnabled.get() ? 'enabled' : 'disabled',
 	)
 
 	// The engine is mounted with the SAME object. Its own base knobs stay plain

@@ -141,12 +141,15 @@ reservation − reserve)`. A provider that declares `maxTokens` — the pi-ai fa
 about four tenths of the window on that reservation, so a high target is held by that
 ceiling. That is the window's physical limit, not a configuration error; to land a target
 exactly, lower `reserveTokens`.
-| `reminderEnabled` | `true` | Whether the reminder is injected |
-| `holdUntilNotebook` | `true` | At the trigger, postpone the rollover until this window's notebook has been rewritten. Off restores the old behaviour, where the reminder and the rollover were unrelated |
 
 **The reminder position has no key.** It IS the trigger: the ask goes out when the trigger
 is reached, and compaction waits for the write. To be asked earlier, lower
 `thresholdTokens`.
+
+**There is exactly one switch, `enabled`.** Asking the model for a notebook and waiting for
+it are two halves of one decision, so they are not exposed separately — splitting them only
+lets a profile configure "asked but did not wait" or "waited with nothing asking", both of
+which are self-defeating.
 
 **Applies immediately.** Exception: `rolloverText`, `notebookSummaryMaxChars` and the two
 `static*` labels are read only while a boundary is written, so they take effect at the next

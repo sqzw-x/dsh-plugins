@@ -592,7 +592,9 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 		const hold = this.holds.get(session)
 		const decision = decideHold({
 			hold,
-			enabled: this.notes.holdUntilNotebook.get(),
+			/* The master switch gates the hold too: with the plugin switched off live,
+			 * a hold armed a moment earlier must not keep postponing rollovers. */
+			enabled: this.notes.enabled.get(),
 			revision: latestNotebook(session)?.revision ?? 0,
 			defers: this.holdDefers.get(session) ?? 0,
 			maxDefers: HOLD_MAX_DEFERS,

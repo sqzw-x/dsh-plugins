@@ -56,10 +56,10 @@ README 只讲怎么用。这里讲为什么——阈值怎么算出来的、字�
 3. 它挡不住「一步跨过整个区间」：测得 415k（低于 418k 起点，不提醒）→ 一步读完大文件 → 455k，下一个 pre-step 直接 `≥ 阈值`，预告一次都没发出去。
 4. 每窗口多一条注入消息 + 多一次完整工具调用。
 
-### 第五步：挂起标记（`holdUntilNotebook`）
+### 第五步：挂起标记
 
 ```
-tokens ≥ 压缩阈值 且 holdUntilNotebook
+enabled 且 tokens ≥ 压缩阈值
   ├─ 本窗口首次 → 注入全文提醒 + armHold(session, {revision, boundary})
   ├─ 本窗口后续 → 注入一行催办（前提：笔记版本仍 ≤ 基线）
   └─ 后端 compactIfNeeded('pressure') 先问 decideHold()

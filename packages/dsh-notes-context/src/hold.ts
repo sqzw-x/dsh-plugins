@@ -47,7 +47,7 @@ export type HoldDecision =
 export interface HoldInputs {
 	/** The armed hold, or `undefined` when none is armed. */
 	readonly hold: ArmedHold | undefined
-	/** Whether the profile wants holds at all. */
+	/** The plugin's master switch; off means an armed hold must not postpone anything. */
 	readonly enabled: boolean
 	/** Notebook revision currently on record. */
 	readonly revision: number

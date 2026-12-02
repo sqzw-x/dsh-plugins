@@ -38,4 +38,3 @@
     reminderLeadMaxTokens: 1000000
     reminderLeadRatio: 0.9
     enabled: true
-    reminderEnabled: true

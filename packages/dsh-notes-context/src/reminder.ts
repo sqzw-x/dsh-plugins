@@ -200,7 +200,7 @@ async function planReminder(
 	signal: AbortSignal,
 	warnNoEngine: () => void,
 ): Promise<{ kind: ReminderKind; boundary: number; revision: number } | undefined> {
-	if (!config.enabled.get() || !config.reminderEnabled.get()) return undefined
+	if (!config.enabled.get()) return undefined
 	/* A compaction transaction is open; the window it opens does not exist yet. */
 	if (state.compacting) return undefined
 	/* Mirrors the parent's `routedTarget()` (:743-750): without a durable routed
@@ -262,8 +262,7 @@ async function planReminder(
 	 * notice only bought a second full write per window — and a notebook that went
 	 * stale again over the whole lead before the boundary arrived. */
 	if (tokens < thresholdTokens) return undefined
-	if (!config.holdUntilNotebook.get()) return undefined
-
+	
 	const revision = latestNotebook(session)?.revision ?? 0
 
 	/* The backend is going to compact on this very step unless it is held. Asking
