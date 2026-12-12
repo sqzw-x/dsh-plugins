@@ -26,7 +26,7 @@ dsh web: http://127.0.0.1:19387/?token=…     (LAN: http://192.168.0.2:19387/?t
 
 `GET /?token=…` 是唯一能换取「authority 绑定」的浏览器会话 cookie 的入口（cookie 默认 30 天，`/api` 与 WebSocket 全靠它），而 token 本身不落任何盘。桌面版把这一行 pipe 到自己的 stdout，而 Finder 启动的 .app 的 stdout 是 `/dev/null` —— 所以桌面版上这个链接实际上无法观测，手机也就没法登录。
 
-宿主插件和 Connection 服务在同一个进程里，可以直接向它要任意 authority 的已认证 URL。本插件等 web server 绑定后，把每个本机 IPv4 地址的链接写进 `<harness home>/lan-link.txt`，并把 `DSH_LAN_LINK` 注册进 shell 环境。
+宿主插件和 web server 在同一个进程里，因此可以直接向宿主索取任意 authority 的已认证 URL。DSH 0.2.2 及更早版本由 `connection.authenticatedUrl()` 提供，0.2.3 起改为监听 `webserver/entry-url` 事件（token 随之给出）；本插件两种都适配，等 web server 绑定后，把每个本机 IPv4 地址的链接写进 `<profile 目录>/lan-link.txt`，并把 `DSH_LAN_LINK` 注册进 shell 环境。
 
 但**链接本身不会让手机变得能连上**：桌面版的 harness 监听在回环地址上（它必须如此，Electron 窗口就靠这个地址），而 harness 明确拒绝绑到 `0.0.0.0`。所以真正的局域网访问要么靠别的东西转发，要么打开本插件的网关。
 
@@ -34,7 +34,7 @@ dsh web: http://127.0.0.1:19387/?token=…     (LAN: http://192.168.0.2:19387/?t
 
 打开 `gateway.enabled` 后，本插件在**同一个进程里**再起一个监听，把设备连接终结在这里，并以「本机浏览器」的身份重新向回环发出：
 
-1. **代持会话**：通过 `connection.authenticatedUrl()` 在回环上换一张本进程的浏览器会话 cookie，之后每个转发请求都替设备出示它 —— 设备不需要 token，凭据不离开这台机器；harness 拒绝时自动重换一次。
+1. **代持会话**：通过宿主的已认证 URL（旧版 `connection.authenticatedUrl()`，新版 `webserver/entry-url` 事件）在回环上换一张本进程的浏览器会话 cookie，之后每个转发请求都替设备出示它 —— 设备不需要 token，凭据不离开这台机器；harness 拒绝时自动重换一次。
 2. **重写 Host/Origin**：让请求通过 harness 的 `/api` 同源围栏，和本机访问完全一致。
 3. **注入两段脚本**到被服务的 HTML 文档里：`crypto.randomUUID` 补丁（局域网明文 HTTP 不是安全上下文，浏览器会禁用该 API），以及桌面壳自己用来声明「我是主机」的那个标记 —— 这样界面按完整主机界面渲染，而不是降级成「远程访客」模式。
 
@@ -63,13 +63,24 @@ dsh web: http://127.0.0.1:19387/?token=…     (LAN: http://192.168.0.2:19387/?t
 
 端口固定这件事只需要管网关端口：harness 自己的端口仍然可以是 `--port 0` 随机值，网关每次启动都会重新换取会话。
 
+### 设置页
+
+Web 版多了一页「局域网」侧栏页（`dsh web` 与桌面版都有）：
+
+- 顶部是**当前状态**：harness 端口、网关是否在监听、实际绑定的端口、会话是否已换取、链接文件位置，以及网关自检的告警；
+- 下面是**网关设置**：启用开关、监听地址、监听端口、是否允许本机、允许的网段（每行一个 CIDR）；
+- 保存走宿主的 config editor，直接写回你自己 profile 的 `cordis.patch.yml`（注释与其它行保持原样），插件行随即重载：所以保存返回 `202`，页面轮询 `/state` 直到新值出现，或把拒绝原因显示在顶部。
+
+页面只认 `configEditor` 与 `webServer` 两个可选服务：没有 web server 的 profile 里它不注册路由，页面自然不出现；无法写入配置的部署会把表单置灰并说明原因。
+
 ## 产出
 
-`~/.dsh/lan-link.txt`（权限 0600）：
+`~/.dsh/profiles/<profile>/lan-link.txt`（权限 0600；旧布局里的 `<harness home>/lan-link.txt` 不再写入）：
 
 ```
 # dsh-lan-link — authenticated LAN access for this harness process.
 …
+# owner: profile web (pid 75925)
 # written 2026-10-17T18:10:00.000Z (harness port 19387)
 
 # LAN gateway — open on any allowed device; no token needed
@@ -85,6 +96,8 @@ http://192.168.0.2:19387/?token=…
 ```
 
 每次 harness 启动覆盖一次；端口、网卡地址或网关状态变化时会重写。`DSH_LAN_LINK` 优先给网关链接。
+
+文件属于**写它的那个 profile**：相对 `fileName` 落在 profile 目录下，绝对路径照用；`# owner:` 行写明 profile 与 pid，进程退出时会删掉自己写的那份 —— 于是「文件还在」不再等于「链接还有效」。多个 profile 各自监听各自的端口，互不覆盖。
 
 ## 安装
 
@@ -122,7 +135,7 @@ dsh plugin --profile <profile> add "github:sqzw-x/dsh-plugins#path:packages/dsh-
 ## 验证
 
 ```sh
-cat ~/.dsh/lan-link.txt
+cat ~/.dsh/profiles/web/lan-link.txt
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.0.2:3081/     # 期望 200，无需 token
 # 重启后在新会话里：
 # echo "$DSH_LAN_LINK"
@@ -131,7 +144,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://192.168.0.2:3081/     # 期望 2
 带真实 harness 的端到端冒烟（当前进程必须正在运行）：
 
 ```sh
-node scripts/live-smoke.ts                    # 读 ~/.dsh/lan-link.txt 里的 token
+node scripts/live-smoke.ts                    # 读最新的 lan-link.txt（home 或任一 profile）里的 token
 node scripts/live-smoke.ts --port 3081 --host 192.168.0.2
 ```
 
@@ -146,4 +159,4 @@ node scripts/live-smoke.ts --port 3081 --host 192.168.0.2
 
 ## 回滚
 
-从 profile 的 `dsh.profile.bundles` 里删掉 `dsh-lan-link`（以及 `dependencies` 里的那行）后重启即可；只想关掉对外服务就设 `gateway.enabled: false`。文件本身可以留着或删掉。
+从 profile 的 `dsh.profile.bundles` 里删掉 `dsh-lan-link`（以及 `dependencies` 里的那行）后重启即可；只想关掉对外服务就设 `gateway.enabled: false`。插件正常退出会删掉自己的文件；异常退出留下的那份可以手动删，里面的 token 随进程一起失效。

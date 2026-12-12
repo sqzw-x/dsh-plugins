@@ -26,7 +26,7 @@ dsh web: http://127.0.0.1:19387/?token=…     (LAN: http://192.168.0.2:19387/?t
 
 `GET /?token=…` is the only way to obtain the authority-bound browser-session cookie (`/api` and the WebSocket upgrade both require it; the cookie lasts 30 days), and the token itself is never written to disk. The Desktop app pipes that line to its own stdout — and a Finder-launched `.app` has `/dev/null` for stdout — so on Desktop the link is effectively unobservable, and a phone pointed at the LAN address has no way to sign in.
 
-A host plugin lives in the same process as the Connection service, so it can simply ask for the authenticated URL of any authority. Once the web server has bound, this plugin writes one link per local IPv4 address to `<harness home>/lan-link.txt` and registers `DSH_LAN_LINK` in the shell environment.
+A host plugin lives in the same process as the web server, so it can ask the host for the authenticated URL of any authority. DSH 0.2.2 and earlier expose that as `connection.authenticatedUrl()`; 0.2.3 moved it to the `webserver/entry-url` event, which this plugin listens to as well. Once the web server has bound, it writes one link per local IPv4 address to `<profile dir>/lan-link.txt` and registers `DSH_LAN_LINK` in the shell environment.
 
 But **a link does not make the phone reachable**: the Desktop harness listens on loopback (it has to — the Electron window uses that address), and the harness refuses to bind `0.0.0.0`. Real LAN access therefore needs something in front, or this plugin's gateway.
 
@@ -34,7 +34,7 @@ But **a link does not make the phone reachable**: the Desktop harness listens on
 
 With `gateway.enabled`, the plugin opens a second listener **inside the same process**, terminates device connections there, and re-issues them over loopback as the host's own browser would:
 
-1. **Holds the session**: it exchanges `connection.authenticatedUrl()` for this process's browser-session cookie over loopback and presents that cookie for every forwarded request. Devices need no token, and the credential never leaves this machine. If the harness rejects it, the gateway re-mints once and replays.
+1. **Holds the session**: it exchanges the host's authenticated URL (the legacy `connection.authenticatedUrl()` or the newer `webserver/entry-url` event) for this process's browser-session cookie over loopback and presents that cookie for every forwarded request. Devices need no token, and the credential never leaves this machine. If the harness rejects it, the gateway re-mints once and replays.
 2. **Rewrites Host/Origin** so requests pass the harness's `/api` same-origin fence exactly as local access does.
 3. **Injects two scripts** into served HTML documents: a `crypto.randomUUID` polyfill (a plain-HTTP LAN page is not a secure context, so browsers withhold that API) and the same host-claim flag the desktop shell sets — so the UI renders the full host surface instead of degrading to remote-visitor mode.
 
@@ -63,13 +63,24 @@ Nothing else is touched: every other response streams through byte-for-byte, com
 
 Only the gateway port needs to be fixed: the harness itself can keep using `--port 0`, because the gateway re-mints its session on every start.
 
+### Settings page
+
+The Web build adds a **LAN** sidebar page (both `dsh web` and Desktop):
+
+- **Current status** — harness port, whether the gateway is listening, the port actually bound, whether the session was minted, where the link file lives, and any self-check warning;
+- **Gateway settings** — enable switch, listen address, listen port, admit-this-machine switch, and the allowed ranges (one CIDR per line);
+- Saving goes through the host's config editor and lands in your own profile's `cordis.patch.yml` (comments and other rows preserved). That edit restarts the plugin row, so the save answers `202` and the page polls `/state` until the new values appear, or shows the rejection at the top.
+
+The page needs only two optional services, `webServer` and `configEditor`: a profile without a web server registers no routes (and shows no page), and a deployment that cannot write configuration greys the form out with the reason.
+
 ## Output
 
-`~/.dsh/lan-link.txt` (mode 0600):
+`~/.dsh/profiles/<profile>/lan-link.txt` (mode 0600; the old `<harness home>/lan-link.txt` is no longer written):
 
 ```
 # dsh-lan-link — authenticated LAN access for this harness process.
 …
+# owner: profile web (pid 75925)
 # written 2026-10-17T18:10:00.000Z (harness port 19387)
 
 # LAN gateway — open on any allowed device; no token needed
@@ -85,6 +96,8 @@ http://192.168.0.2:19387/?token=…
 ```
 
 The file is rewritten once per harness start, and again whenever the port, the address set or the gateway state changes. `DSH_LAN_LINK` prefers the gateway link.
+
+The file belongs to **the profile that wrote it**: a relative `fileName` resolves under the profile directory, an absolute one is used as given; the `# owner:` line names the profile and pid, and the process deletes its own revision on shutdown — so "the file exists" no longer means "the link works". Separate profiles listen on separate ports and never overwrite each other.
 
 ## Install
 
@@ -124,7 +137,7 @@ Disable with `- id: lan-link` + `disabled: true` (the gateway goes with it); to 
 ## Verify
 
 ```sh
-cat ~/.dsh/lan-link.txt
+cat ~/.dsh/profiles/web/lan-link.txt
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.0.2:3081/     # expect 200, no token
 # in a new shell after a restart:
 # echo "$DSH_LAN_LINK"
@@ -133,7 +146,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://192.168.0.2:3081/     # expect 2
 End-to-end smoke against a live harness (the process must be running):
 
 ```sh
-node scripts/live-smoke.ts                    # reads the token from ~/.dsh/lan-link.txt
+node scripts/live-smoke.ts                    # reads the token from the newest lan-link.txt (home or any profile)
 node scripts/live-smoke.ts --port 3081 --host 192.168.0.2
 ```
 
@@ -148,4 +161,4 @@ It checks that anonymous access returns 200 with both scripts injected, that the
 
 ## Rollback
 
-Remove `dsh-lan-link` from `dsh.profile.bundles` (and the `dependencies` line) and restart; to stop serving devices only, set `gateway.enabled: false`. The file itself can be kept or deleted.
+Remove `dsh-lan-link` from `dsh.profile.bundles` (and the `dependencies` line) and restart; to stop serving devices only, set `gateway.enabled: false`. A clean shutdown deletes the file; one left behind by a crash can be deleted by hand — its token died with the process.

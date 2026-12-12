@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "LAN access",
+    "description": "Publish this process's signed-in entry to the local network, or serve devices on a fixed port; edit the interface, port and allowed ranges from a Web settings page."
+  }
+}

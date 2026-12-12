@@ -271,12 +271,21 @@ importers:
 
   packages/dsh-lan-link:
     devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.1.0(@deepseek-ai/cordis-plugin-include@1.1.0)(@deepseek-ai/cordis-plugin-loader@1.1.0)
+      '@deepseek-ai/schemastery':
+        specifier: 'catalog:'
+        version: 3.19.0
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.5
       dsh-plugin-toolkit:
         specifier: workspace:*
         version: link:../../tooling/dsh-plugin-toolkit
+      react:
+        specifier: 'catalog:'
+        version: 18.3.1
       tsdown:
         specifier: 'catalog:'
         version: 0.23.1(typescript@7.0.2)

@@ -1,8 +1,11 @@
 # dsh-lan-link bundle layer — inserts the loader entry for this package.
 #
 # The row mounts a host plugin that waits for the web server to bind, then
-# writes this process's authenticated launch links to <harness home>/lan-link.txt
-# (mode 0600) and registers DSH_LAN_LINK in the shell environment.
+# writes this process's authenticated launch links to <profile dir>/lan-link.txt
+# (mode 0600) and registers DSH_LAN_LINK in the shell environment. The file
+# belongs to THIS profile: a relative fileName resolves under the profile
+# directory, an absolute one is used as given, and the process deletes its own
+# revision on shutdown.
 #
 # With `gateway.enabled: true` it also serves those devices directly: a second
 # listener on this machine's network address that re-issues every request over
@@ -14,9 +17,14 @@
 # port is treated as this machine's user — read lib/gateway.js before enabling
 # it, and keep allowCidrs to the network you own.
 #
+# The Web half draws a LAN settings page (interface, port, allow list) that
+# saves through the host's config editor, so the value lands in the user's own
+# profile patch. It needs only optional services: no web server, no page.
+#
 # It declares no `inject`, so the entry activates immediately and resolves
-# `webServer`, `connection` and `shellEnv` lazily: a missing service can never
-# leave this row pending or failed and take the browser boot down with it.
+# `webServer`, `connection`, `shellEnv`, `profileContext` and `configEditor`
+# lazily: a missing service can never leave this row pending or failed and take
+# the browser boot down with it.
 #
 # Disable without uninstalling:
 #   - id: lan-link
@@ -25,7 +33,7 @@
     - id: lan-link
       name: 'dsh-lan-link'
       # config:
-      #   fileName: 'lan-link.txt'   # relative to the harness home
+      #   fileName: 'lan-link.txt'   # under the profile dir; absolute paths are used as given
       #   intervalMs: 1000           # re-check cadence for port/address changes
       #   gateway:                   # optional LAN gateway (default: off)
       #     enabled: true

@@ -6,15 +6,15 @@
  * The script starts nothing but the gateway itself (it does not install the
  * plugin), so it is safe to run at any time; it binds the requested port for a
  * few seconds and releases it afterwards. It needs a live harness and its
- * launch token, which it reads from <harness home>/lan-link.txt — the file this
- * package's publisher writes.
+ * launch token, which it reads from the newest lan-link.txt it can find: the
+ * harness home (older layouts) or any profile directory under it.
  *
  * Usage:
  *   node scripts/live-smoke.ts
  *   node scripts/live-smoke.ts --host 192.168.0.2 --port 3081
  *   node scripts/live-smoke.ts --harness-port 50908 --token <launch token>
  */
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir, networkInterfaces } from 'node:os'
 import { join } from 'node:path'
 import net from 'node:net'
@@ -49,8 +49,40 @@ function firstLanAddress() {
   return '127.0.0.1'
 }
 
+/**
+ * The link file to trust: an explicit `--file`, else the newest one this home
+ * holds. Since a profile owns its own file, several may exist at once; the
+ * freshest one belongs to the process that is still writing it.
+ */
+function newestLinkFile(explicit) {
+  const home = harnessHome()
+  if (explicit !== undefined) return join(home, explicit)
+  const candidates = [join(home, 'lan-link.txt')]
+  try {
+    for (const name of readdirSync(join(home, 'profiles'))) {
+      candidates.push(join(home, 'profiles', name, 'lan-link.txt'))
+    }
+  } catch {
+    // No profiles directory: a home with a single file, or none at all.
+  }
+  let best = candidates[0]
+  let bestAt = -1
+  for (const candidate of candidates) {
+    try {
+      const at = statSync(candidate).mtimeMs
+      if (at > bestAt) {
+        best = candidate
+        bestAt = at
+      }
+    } catch {
+      // Not written by this layout.
+    }
+  }
+  return best
+}
+
 const args = parseArgs(process.argv.slice(2))
-const linkFile = join(harnessHome(), args.file ?? 'lan-link.txt')
+const linkFile = newestLinkFile(args.file)
 const linkText = (() => {
   try {
     return readFileSync(linkFile, 'utf8')
