@@ -13,18 +13,27 @@ import { join } from 'node:path'
 import { apply, name } from '../lib/index.js'
 
 /** Minimal Cordis-context double covering exactly what the plugin touches. */
-function fakeContext({ webServer, connection, shellEnv } = {}) {
+function fakeContext({ webServer, connection, shellEnv, profile, emit, on } = {}) {
   const services = new Map()
   if (webServer !== undefined) services.set('webServer', webServer)
   if (connection !== undefined) services.set('connection', connection)
   if (shellEnv !== undefined) services.set('shellEnv', shellEnv)
+  if (profile !== undefined) services.set('profileContext', profile)
   const effects = []
   return {
     get: (service) => services.get(service),
     effect: (register) => {
       effects.push(register())
     },
-    logger: { info() {}, warn() {} },
+    // Set LAN_LINK_DEBUG=1 to see the plugin's own warnings while a test runs.
+    logger: {
+      info() {},
+      warn(message) {
+        if (process.env.LAN_LINK_DEBUG !== undefined) console.error('[lan-link warning]', message)
+      }
+    },
+    ...emit === undefined ? {} : { emit },
+    ...on === undefined ? {} : { on },
     dispose: () => {
       for (const disposer of effects) disposer?.()
     }
@@ -251,7 +260,9 @@ test('gateway: starts on the requested interface, publishes its link first, and 
         gateway: { enabled: true, listenHost: '0.0.0.0', listenPort: 0, allowCidrs: ['127.0.0.0/8'], verifySeam: false }
       })
 
-      const text = await waitForText(file, '# LAN gateway')
+      // The listener is published first and the session exchange settles just
+      // after, so wait for the settled line rather than for the section itself.
+      const text = await waitForText(file, 'session minted')
       assert.ok(text !== undefined, 'the gateway section is written once its self-check finishes')
       assert.ok(text.includes('# LAN gateway'), 'the gateway section is labelled')
       assert.match(text, /# gateway status: listening on 0\.0\.0\.0:\d+ -> http:\/\/127\.0\.0\.1:\d+; session minted/, 'the file reports the gateway self-check')
@@ -283,6 +294,140 @@ test('gateway: starts on the requested interface, publishes its link first, and 
         upstream.closeAllConnections?.()
         upstream.close(resolve)
       })
+    }
+  })
+})
+test('defaults the file to the running profile, never the shared harness home', async () => {
+  await withHarnessHome(async (home) => {
+    const profileDir = await mkdtemp(join(tmpdir(), 'lan-link-profile-'))
+    const ctx = fakeContext({
+      webServer: { port: 19387 },
+      connection: workingConnection,
+      profile: { name: 'web', dir: profileDir }
+    })
+    try {
+      apply(ctx, { intervalMs: 20 })
+      const text = await waitForFile(join(profileDir, 'lan-link.txt'))
+      assert.ok(text !== undefined, 'the profile owns the file')
+      assert.match(text, /# owner: profile web \(pid \d+\)/)
+      assert.equal(await waitForFile(join(home, 'lan-link.txt'), 200), undefined, 'two profiles never share one file')
+    } finally {
+      ctx.dispose()
+      await rm(profileDir, { recursive: true, force: true })
+    }
+  })
+})
+
+test('a relative fileName resolves under the profile as well', async () => {
+  await withHarnessHome(async (home) => {
+    const profileDir = await mkdtemp(join(tmpdir(), 'lan-link-profile-'))
+    const ctx = fakeContext({
+      webServer: { port: 19387 },
+      connection: workingConnection,
+      profile: { name: 'web', dir: profileDir }
+    })
+    try {
+      apply(ctx, { fileName: 'custom-links.txt', intervalMs: 20 })
+      assert.ok((await waitForFile(join(profileDir, 'custom-links.txt'))) !== undefined)
+      assert.equal(await waitForFile(join(home, 'custom-links.txt'), 200), undefined)
+    } finally {
+      ctx.dispose()
+      await rm(profileDir, { recursive: true, force: true })
+    }
+  })
+})
+
+test('deletes its own file on shutdown, and leaves another process\'s alone', async () => {
+  await withHarnessHome(async (home) => {
+    const file = join(home, 'lan-link.txt')
+    const ctx = fakeContext({ webServer: { port: 19387 }, connection: workingConnection })
+    apply(ctx, { intervalMs: 20 })
+    assert.ok((await waitForFile(file)) !== undefined)
+    ctx.dispose()
+    const until = Date.now() + 2000
+    while (Date.now() < until) {
+      if ((await waitForFile(file, 20)) === undefined) break
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    assert.equal(await waitForFile(file, 100), undefined, 'a dead credential file does not linger')
+  })
+
+  await withHarnessHome(async (home) => {
+    const file = join(home, 'lan-link.txt')
+    await (await import('node:fs/promises')).writeFile(file, '# owner: profile web (pid 999999)\nhttp://127.0.0.1:1/?token=other\n')
+    const ctx = fakeContext({ webServer: { port: 0 } })
+    apply(ctx, { intervalMs: 20 })
+    ctx.dispose()
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    assert.ok((await waitForFile(file, 100)) !== undefined, 'another process\'s file is not deleted')
+  })
+})
+
+test('takes its token from the entry-url event when the connection service has none', async () => {
+  await withHarnessHome(async (home) => {
+    const file = join(home, 'lan-link.txt')
+    // DSH 0.2.3+: the Connection service has no URL accessor at all; the token
+    // arrives only through the event the web app emits.
+    const emit = (service, event, base, entries) => {
+      if (event !== 'webserver/entry-url') return
+      entries.push({ label: 'dsh web', url: `${String(base).replace(/\/$/, '')}/?token=entry-token` })
+    }
+    const ctx = fakeContext({ webServer: { port: 19387 }, emit })
+    try {
+      apply(ctx, { intervalMs: 20 })
+      const text = await waitForFile(file)
+      assert.ok(text !== undefined, 'the publisher still works without the legacy accessor')
+      assert.match(text, /http:\/\/127\.0\.0\.1:19387\/\?token=entry-token/)
+      for (const address of machineLanAddresses()) {
+        assert.match(text, new RegExp(`http://${address.replaceAll('.', '\\.')}:19387/\\?token=entry-token`))
+      }
+    } finally {
+      ctx.dispose()
+    }
+  })
+})
+
+test('uses a token captured from a passive entry-url listener', async () => {
+  await withHarnessHome(async (home) => {
+    const file = join(home, 'lan-link.txt')
+    const listeners = []
+    const on = (event, listener) => {
+      if (event === 'webserver/entry-url') listeners.push(listener)
+    }
+    const ctx = fakeContext({ webServer: { port: 19387 }, on })
+    try {
+      apply(ctx, { intervalMs: 20 })
+      assert.equal(await waitForFile(file, 150), undefined, 'nothing to publish before a token exists')
+      for (const listener of listeners) {
+        listener('http://127.0.0.1:19387/', [{ label: 'dsh web', url: 'http://127.0.0.1:19387/?token=captured' }])
+      }
+      const text = await waitForFile(file)
+      assert.ok(text !== undefined)
+      assert.match(text, /\?token=captured/)
+    } finally {
+      ctx.dispose()
+    }
+  })
+})
+test('calls the connection accessor with its receiver', async () => {
+  await withHarnessHome(async (home) => {
+    const file = join(home, 'lan-link.txt')
+    // A method that reads `this`, like the real service: a detached call would
+    // throw and be swallowed into "no token".
+    const connection = {
+      token: 'receiver-token',
+      authenticatedUrl(base) {
+        return `${base}/?token=${this.token}`
+      }
+    }
+    const ctx = fakeContext({ webServer: { port: 19387 }, connection })
+    try {
+      apply(ctx, { intervalMs: 20 })
+      const text = await waitForFile(file)
+      assert.ok(text !== undefined, 'the publisher still gets a link')
+      assert.match(text, /\?token=receiver-token/)
+    } finally {
+      ctx.dispose()
     }
   })
 })

@@ -93,6 +93,6 @@ if (payload.authority !== authority) return undefined
 cd ~/projects/dsh-plugins/packages/dsh-lan-link
 node --test test/                                   # 21/21
 node scripts/live-smoke.ts --host 192.168.0.2 --port 3081
-cat ~/.dsh/lan-link.txt | sed -n '/LAN gateway/,+5p' # 状态行 + 链接
+cat ~/.dsh/profiles/web/lan-link.txt | sed -n '/LAN gateway/,+5p' # 状态行 + 链接（按 profile 各一份）
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.0.2:3081/   # 200
 ```

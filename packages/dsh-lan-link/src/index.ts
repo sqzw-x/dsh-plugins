@@ -11,12 +11,24 @@
  * app the link is effectively unobservable, and a phone pointed at its LAN
  * address has no way to sign in.
  *
- * A host plugin runs inside the same process as the Connection service, so it
- * can simply ask for the authenticated URL of any authority — including the
+ * A host plugin runs inside the same process as the web server, so it can
+ * simply ask for the authenticated URL of any authority — including the
  * machine's own LAN addresses. This plugin waits until the web server has bound,
- * writes one link per address to `<harness home>/lan-link.txt` (mode 0600), and
+ * writes one link per address to `<profile dir>/lan-link.txt` (mode 0600), and
  * registers `DSH_LAN_LINK` in the shell environment so later commands can read
  * it back.
+ *
+ * ## Profile isolation
+ *
+ * The file belongs to ONE profile: a relative name resolves under the running
+ * profile's directory, and an absolute name is used as given. Before that rule,
+ * every profile wrote `<harness home>/lan-link.txt`, so two running profiles
+ * overwrote each other and the survivor described a process the reader was not
+ * talking to. Each revision also carries an owner line (profile and pid) and the
+ * plugin deletes the file when its own process disposes it, so a stale file is
+ * distinguishable from a live one instead of silently lying.
+ *
+ * ## Gateway
  *
  * Publishing links only helps a device that can reach the harness listener. On
  * the Desktop app it cannot: the listener is loopback-only by design, and the
@@ -27,6 +39,14 @@
  * that trade in full; read it before turning the option on, because everything
  * that reaches that port is treated as this machine's user.
  *
+ * ## Settings page
+ *
+ * `src/routes.ts` serves `/dsh-lan-link/state` and `/dsh-lan-link/config`, and
+ * `src/client.ts` draws the page that uses them: the interface, the port, and
+ * the allow list can be edited from the front end, and the write goes through
+ * the host's config editor, so it lands in the profile patch the user owns —
+ * never in a file this plugin maintains behind their back.
+ *
  * The written file is a credential either way: a token link mints a session
  * that reaches the whole tool-capable API, and a gateway link needs no token
  * because it carries the same power already. There is no per-device revocation
@@ -36,29 +56,27 @@
  *
  * @module dsh-lan-link
  */
-import { chmod, mkdir, writeFile } from 'node:fs/promises'
-import { homedir, networkInterfaces } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { DEFAULT_GATEWAY_PORT, GATEWAY_RETRY_MS, Config, lanCandidates, readConfig, readGatewaySettings, type SettingsPatch } from './config.js'
+import { CredentialResolver } from './credential.js'
+import { registerRoutes } from './routes.js'
+import { displayPath, profileFacts, type GatewayStatus, type LanLinkSnapshot, type LinkSet } from './state.js'
 import { startLanGateway } from './gateway.js'
 import type { LanGatewayHandle } from './gateway.js'
+import type { ConfigEditorLike, LanLinkContext, ShellEnvService, WebServerLike } from './context.js'
 
 /** Stable Cordis plugin name. */
 export const name = 'lan-link'
 
+/** The row configuration schema (also what the editor form is generated from). */
+export { Config }
+
 /** Exported so a deployment can start the gateway directly (tests, scripts). */
 export { startLanGateway }
 
-/** Default target file name, under the harness home. */
-const DEFAULT_FILE_NAME = 'lan-link.txt'
-
-/** How often the bound port and the address set are re-checked, in ms. */
-const DEFAULT_INTERVAL_MS = 1000
-
-/** Default gateway listen port when the option is enabled without one. */
-const DEFAULT_GATEWAY_PORT = 3081
-
-/** Shortest gap between two gateway start attempts after a failure, in ms. */
-const GATEWAY_RETRY_MS = 10_000
+/** The routes the settings page talks to (also the seam the tests drive). */
+export { CONFIG_PATH, ROUTE_PREFIX, STATE_PATH } from './routes.js'
 
 /** Explanatory header, written verbatim at the top of every revision. */
 const HEADER = [
@@ -71,186 +89,56 @@ const HEADER = [
   ''
 ].join('\n')
 
-/** The services this plugin reads lazily from the host context. */
-export interface LanLinkContext {
-  /** Cordis logger; every call is best-effort. */
-  logger?: {
-    info?(message: string): void
-    warn?(message: string): void
-  }
-  /** Look up an optional service; absent services simply mean "not yet". */
-  get?(name: string): unknown
-  /** Register a disposer owned by this plugin. */
-  effect?(register: () => () => void, label?: string): unknown
+/** The live status the settings page reads. */
+interface LiveState {
+  upstreamPort?: number
+  links: LinkSet
+  gateway: GatewayStatus
+  writtenAt?: string
+  saveError?: string
 }
 
-/** One shell-environment variable group. */
-interface ShellEnvRegistration {
-  name: string
-  variables: Record<string, { description: string }>
-  resolve(): Record<string, string>
+function emptyGateway(): GatewayStatus {
+  return { configured: false, listening: false, urls: [], notes: [] }
 }
 
-/** The slice of the shell environment service this plugin uses. */
-interface ShellEnvService {
-  register(entry: ShellEnvRegistration): void
-}
-
-/** The slice of the web server service this plugin uses. */
-interface WebServerService {
-  port?: unknown
-}
-
-/** The slice of the connection service this plugin uses. */
-interface ConnectionService {
-  authenticatedUrl(base: string): string
-}
-
-/** Public shape of the `gateway` config block. */
-export interface LanLinkGatewayOptions {
-  /** Turn the LAN gateway on; absent or false keeps publisher-only behaviour. */
-  enabled?: boolean
-  /** Interface to bind; `0.0.0.0` means every interface. */
-  listenHost?: string
-  /** Port to bind; `0` asks the OS for a free one. */
-  listenPort?: number
-  /** Client ranges admitted besides loopback. */
-  allowCidrs?: string[]
-  /** Whether this machine's own loopback clients are admitted. */
-  allowLoopback?: boolean
-  /** Basic Auth user; active only together with a password. */
-  username?: string
-  /** Basic Auth password; active only together with a user. */
-  password?: string
-  /** Inject the host-claim flag into served documents (default true). */
-  injectHostClaim?: boolean
-  /** Probe the served client bundle for the host-claim seam (default true). */
-  verifySeam?: boolean
-}
-
-/** Public shape of the plugin row configuration. */
-export interface LanLinkConfig {
-  /** Target file name, absolute or relative to the harness home. */
-  fileName?: string
-  /** How often to re-check the bound port and addresses, in ms. */
-  intervalMs?: number
-  /** Optional LAN-facing reverse gateway. */
-  gateway?: LanLinkGatewayOptions
-}
-
-/** One LAN address and the interface that carries it. */
-interface LanCandidate {
-  address: string
-  iface: string
-}
-
-/** Normalized gateway options. */
-interface GatewayConfig {
-  listenHost: string
-  listenPort: number
-  allowCidrs: string[]
-  allowLoopback: boolean
-  username: string
-  password: string
-  injectHostClaim: boolean
-  verifySeam: boolean
-}
-
-/** Normalized plugin options. */
-interface ResolvedConfig {
-  fileName: string
-  intervalMs: number
-  gateway: GatewayConfig | undefined
-}
+/** Counter making each temporary file name unique within this process. */
+let writeSequence = 0
 
 /**
- * Resolve the harness home the way the rest of the harness does, so a
- * `DSH_HOME` override lands the file beside the profile that produced it.
- * @returns absolute harness home directory.
+ * Write one file atomically, owner-only.
+ * @param path - destination path.
+ * @param text - complete file content.
  */
-function harnessHome(): string {
-  const configured = process.env.DSH_HOME
-  return configured !== undefined && configured !== '' ? configured : join(homedir(), '.dsh')
+async function writeOwnerOnly(path: string, text: string): Promise<void> {
+  const directory = join(path, '..')
+  await mkdir(directory, { recursive: true, mode: 0o700 })
+  // A unique temporary: two ticks can overlap while one awaits the gateway, and
+  // a shared name would let the second rename race the first one away.
+  const temporary = `${path}.${String(process.pid)}.${String(writeSequence++)}.tmp`
+  await writeFile(temporary, text, { mode: 0o600 })
+  await rename(temporary, path)
+  await chmod(path, 0o600).catch(() => {})
 }
 
 /**
- * Every non-internal IPv4 address of this machine, with the interface that
- * carries it, so the reader can tell Wi-Fi from a VPN or a proxy tunnel.
- * @returns entries sorted by address, one per address.
- */
-function lanCandidates(): LanCandidate[] {
-  const byAddress = new Map<string, string>()
-  for (const [iface, entries] of Object.entries(networkInterfaces())) {
-    for (const entry of entries ?? []) {
-      if (entry.family !== 'IPv4' || entry.internal !== false) continue
-      if (!byAddress.has(entry.address)) byAddress.set(entry.address, iface)
-    }
-  }
-  return [...byAddress.entries()]
-    .map(([address, iface]) => ({ address, iface }))
-    .sort((left, right) => left.address.localeCompare(right.address))
-}
-
-/**
- * Read the optional gateway block. Absent or `enabled: false` keeps the
- * publisher-only behaviour this plugin shipped with.
- * @param raw - the `gateway` config object, if any.
- * @returns normalized gateway options, or undefined when disabled.
- */
-function readGatewayConfig(raw: unknown): GatewayConfig | undefined {
-  if (raw === null || typeof raw !== 'object' || (raw as { enabled?: unknown }).enabled !== true) return undefined
-  const source = raw as Record<string, unknown>
-  // 0 is meaningful here: the OS picks a free port (tests, or a deployment
-  // that publishes the bound port rather than fixing one).
-  const listenPort = typeof source.listenPort === 'number' &&
-    Number.isSafeInteger(source.listenPort) &&
-    source.listenPort >= 0 &&
-    source.listenPort <= 65535
-    ? source.listenPort
-    : DEFAULT_GATEWAY_PORT
-  return {
-    listenHost: typeof source.listenHost === 'string' && source.listenHost !== '' ? source.listenHost : '0.0.0.0',
-    listenPort,
-    allowCidrs: Array.isArray(source.allowCidrs)
-      ? source.allowCidrs.filter((entry): entry is string => typeof entry === 'string')
-      : [],
-    allowLoopback: source.allowLoopback !== false,
-    username: typeof source.username === 'string' ? source.username : '',
-    password: typeof source.password === 'string' ? source.password : '',
-    injectHostClaim: source.injectHostClaim !== false,
-    verifySeam: source.verifySeam !== false
-  }
-}
-
-/**
- * Validate the row config without trusting its types: a profile can pass
- * anything, and a malformed `gateway` block must not take the entry down.
- * @param config - raw row config.
- * @returns normalized options.
- */
-function readConfig(config: unknown): ResolvedConfig {
-  const source = config !== null && typeof config === 'object' ? config as Record<string, unknown> : {}
-  const rawName = typeof source.fileName === 'string' && source.fileName !== '' ? source.fileName : DEFAULT_FILE_NAME
-  const fileName = isAbsolute(rawName) ? rawName : join(harnessHome(), rawName)
-  const intervalMs = typeof source.intervalMs === 'number' &&
-    Number.isSafeInteger(source.intervalMs) &&
-    source.intervalMs > 0
-    ? source.intervalMs
-    : DEFAULT_INTERVAL_MS
-  return { fileName, intervalMs, gateway: readGatewayConfig(source.gateway) }
-}
-
-/**
- * Mount the publisher (and the optional gateway). Deliberately declares no
- * `inject`: the row activates immediately and finds its services lazily, so a
- * missing optional service can never leave this entry pending or failed and take
- * the browser boot with it.
+ * Mount the publisher, the optional gateway, and the settings routes.
+ *
+ * Deliberately declares no `inject`: the row activates immediately and finds its
+ * services lazily, so a missing optional service can never leave this entry
+ * pending or failed and take the browser boot with it.
+ *
  * @param ctx - plugin context.
  * @param config - optional `{ fileName, intervalMs, gateway }`.
  */
-export function apply(ctx: LanLinkContext, config?: LanLinkConfig): void {
-  const { fileName, intervalMs, gateway: gatewayConfig } = readConfig(config)
-  const directory = dirname(fileName)
+export function apply(ctx: LanLinkContext, config?: Config): void {
+  const profile = profileFacts(ctx.get?.('profileContext'))
+  const resolved = readConfig(config, profile)
+  const gatewaySettings = readGatewaySettings((config ?? {}).gateway)
+  const gatewayConfig = resolved.gateway
+  const { fileName, intervalMs } = resolved
+  const ownerMarker = `# owner: profile ${profile.name ?? '-'} (pid ${String(process.pid)})`
+
   let lastKey: string | undefined
   let shellRegistered = false
   let lastLanUrl = ''
@@ -264,6 +152,8 @@ export function apply(ctx: LanLinkContext, config?: LanLinkConfig): void {
   // plugin's log output goes to a stdout nobody reads, so the file is the only
   // place a human can see whether the gateway and its self-checks are healthy.
   let gatewayStatus: string[] = []
+
+  const live: LiveState = { links: { lan: [] }, gateway: emptyGateway() }
 
   const warn = (message: string): void => {
     try {
@@ -280,6 +170,9 @@ export function apply(ctx: LanLinkContext, config?: LanLinkConfig): void {
       /* ignore */
     }
   }
+
+  const credential = new CredentialResolver(ctx, { warn })
+  credential.start()
 
   /** Register `DSH_LAN_LINK` once, after the first link is known. */
   const registerShellVariable = (): void => {
@@ -320,10 +213,9 @@ export function apply(ctx: LanLinkContext, config?: LanLinkConfig): void {
    * Start the gateway once the harness port is known, and restart it if that
    * port ever moves. Failures are logged and retried on a slow cadence: a
    * convenience must never take the boot down.
-   * @param connection - the Connection service (session-cookie source).
    * @param upstreamPort - the harness web server port.
    */
-  const ensureGateway = async (connection: ConnectionService, upstreamPort: number): Promise<void> => {
+  const ensureGateway = async (upstreamPort: number): Promise<void> => {
     if (gatewayConfig === undefined) return
     if (gateway !== undefined && gatewayUpstreamPort === upstreamPort) return
     if (gatewayStarting) return
@@ -340,7 +232,7 @@ export function apply(ctx: LanLinkContext, config?: LanLinkConfig): void {
         listenPort: gatewayConfig.listenPort,
         upstreamHost: '127.0.0.1',
         upstreamPort,
-        credentialUrl: () => connection.authenticatedUrl(`http://127.0.0.1:${String(upstreamPort)}/`),
+        credentialUrl: () => credential.authenticatedUrl(`http://127.0.0.1:${String(upstreamPort)}/`) ?? '',
         allowCidrs: gatewayConfig.allowCidrs,
         allowLoopback: gatewayConfig.allowLoopback,
         username: gatewayConfig.username,
@@ -352,40 +244,70 @@ export function apply(ctx: LanLinkContext, config?: LanLinkConfig): void {
         }
       })
       const { port: bound } = await started.ready
-      const minted = await started.refreshCookie().catch(() => false)
       gateway = started
       gatewayBoundPort = bound
       gatewayUpstreamPort = upstreamPort
       note(`lan-link gateway: listening on ${gatewayConfig.listenHost}:${String(bound)} -> http://127.0.0.1:${String(upstreamPort)}`)
       for (const url of gatewayUrls(bound)) note(`lan-link gateway: ${url}`)
       const loopbackBind = gatewayConfig.listenHost === '127.0.0.1' || gatewayConfig.listenHost === '::1'
-      const status = [
-        `# gateway status: listening on ${gatewayConfig.listenHost}:${String(bound)} -> http://127.0.0.1:${String(upstreamPort)}` +
-          `; session ${minted ? 'minted' : 'NOT minted yet (requests answer 401 until it is)'}`
-      ]
-      if (!minted) {
-        warn('lan-link gateway: the host session cookie could not be minted yet; requests answer 401 until it is')
-      }
+      // Publish the listener NOW and let the session exchange settle in the
+      // background: the mint is one loopback round-trip, and a slow (or
+      // blocked) upstream must not hold back the file that says the gateway is
+      // up. When it lands, the status line changes and the tick rewrites.
+      const base = [`# gateway status: listening on ${gatewayConfig.listenHost}:${String(bound)} -> http://127.0.0.1:${String(upstreamPort)}`]
       if (gatewayConfig.allowCidrs.length === 0 && !loopbackBind) {
         const message =
           `lan-link gateway: allowCidrs is empty, so the gateway on ${gatewayConfig.listenHost} admits only this machine; ` +
           'add your LAN range (e.g. 192.168.0.0/24) to admit devices'
         warn(message)
-        status.push(`# gateway status: WARNING ${message.replace('lan-link gateway: ', '')}`)
+        base.push(`# gateway status: WARNING ${message.replace('lan-link gateway: ', '')}`)
       }
-      gatewayStatus = status
-      if (gatewayConfig.verifySeam) {
-        void started.probeHostClaimSeam()
-          .then(({ ok, reason }) => {
-            if (ok) note(`lan-link gateway: host claim verified — ${reason}`)
-            else warn(`lan-link gateway: ${reason}`)
-            gatewayStatus = [...status, `# gateway status: host claim ${ok ? 'verified' : 'NOT verified'} — ${reason}`]
-          })
-          .catch(() => {})
+      const publish = (session: boolean | undefined, extra: string[]): void => {
+        const sessionLine = session === true
+          ? 'minted'
+          : session === false ? 'NOT minted yet (requests answer 401 until it is)' : 'pending'
+        gatewayStatus = [`${base[0]}; session ${sessionLine}`, ...base.slice(1), ...extra]
+        live.gateway = {
+          configured: true,
+          listening: true,
+          boundPort: bound,
+          upstreamPort,
+          ...session === undefined ? {} : { sessionMinted: session },
+          urls: gatewayUrls(bound),
+          notes: gatewayStatus.map((line) => line.replace('# gateway status: ', ''))
+        }
+        // The revision key ignores the timestamp, so the rewrite happens on the
+        // next tick only if one of these strings actually changed.
+        lastKey = undefined
       }
+      publish(undefined, [])
+      void started.refreshCookie()
+        .catch(() => false)
+        .then((minted) => {
+          if (gateway !== started) return
+          if (!minted) warn('lan-link gateway: the host session cookie could not be minted yet; requests answer 401 until it is')
+          publish(minted, [])
+          if (!gatewayConfig.verifySeam) return
+          return started.probeHostClaimSeam()
+            .then(({ ok, reason }) => {
+              if (gateway !== started) return
+              if (ok) note(`lan-link gateway: host claim verified — ${reason}`)
+              else warn(`lan-link gateway: ${reason}`)
+              publish(minted, [`# gateway status: host claim ${ok ? 'verified' : 'NOT verified'} — ${reason}`])
+            })
+            .catch(() => {})
+        })
+        .catch(() => {})
     } catch (error) {
       gatewayFailedAt = Date.now()
-      warn(`lan-link gateway: could not listen on ${gatewayConfig.listenHost}:${String(gatewayConfig.listenPort)}: ${String(error)}`)
+      const message = error instanceof Error ? error.message : String(error)
+      const reason = `could not listen on ${gatewayConfig.listenHost}:${String(gatewayConfig.listenPort)}: ${message}`
+      warn(`lan-link gateway: ${reason}`)
+      live.gateway = {
+        ...emptyGateway(),
+        configured: true,
+        error: reason
+      }
     } finally {
       gatewayStarting = false
     }
@@ -393,18 +315,17 @@ export function apply(ctx: LanLinkContext, config?: LanLinkConfig): void {
 
   const tick = async (): Promise<void> => {
     try {
-      const webServer = ctx.get?.('webServer') as WebServerService | undefined
-      const connection = ctx.get?.('connection') as ConnectionService | undefined
-      if (webServer === undefined || connection === undefined) return
+      const webServer = ctx.get?.('webServer') as WebServerLike | undefined
+      if (webServer === undefined) return
       const port = Number(webServer.port)
       if (!Number.isSafeInteger(port) || port <= 0) return
-      if (typeof connection.authenticatedUrl !== 'function') return
+      if (live.upstreamPort !== port) live.upstreamPort = port
 
-      if (gatewayConfig !== undefined) await ensureGateway(connection, port)
+      if (gatewayConfig !== undefined) await ensureGateway(port)
 
       const linkFor = (address: string): string | undefined => {
         try {
-          return connection.authenticatedUrl(`http://${address}:${String(port)}`)
+          return credential.authenticatedUrl(`http://${address}:${String(port)}`)
         } catch {
           return undefined
         }
@@ -425,6 +346,7 @@ export function apply(ctx: LanLinkContext, config?: LanLinkConfig): void {
       // changed nothing must not touch the file, or the publisher would write
       // once per interval forever.
       const key = [
+        ownerMarker,
         port,
         loopback,
         ...lan.map(({ iface, url }) => `${iface} ${url}`),
@@ -434,9 +356,11 @@ export function apply(ctx: LanLinkContext, config?: LanLinkConfig): void {
       ].join('\n')
       if (key === lastKey) return
 
+      const writtenAt = new Date().toISOString()
       const text = [
         HEADER,
-        `# written ${new Date().toISOString()} (harness port ${port})`,
+        ownerMarker,
+        `# written ${writtenAt} (harness port ${port})`,
         '',
         ...(gatewayAll.length === 0
           ? []
@@ -455,11 +379,11 @@ export function apply(ctx: LanLinkContext, config?: LanLinkConfig): void {
         ''
       ].join('\n')
 
-      await mkdir(directory, { recursive: true, mode: 0o700 })
-      await writeFile(fileName, text, { mode: 0o600 })
-      await chmod(fileName, 0o600).catch(() => {})
+      await writeOwnerOnly(fileName, text)
       lastKey = key
       lastLanUrl = gatewayLan[0] ?? lan.at(-1)?.url ?? loopback
+      live.links = { loopback, lan }
+      live.writtenAt = writtenAt
       note(`lan-link: wrote ${fileName} (${String(lan.length)} LAN link(s), gateway ${gatewayBoundPort === undefined ? 'off' : `port ${String(gatewayBoundPort)}`})`)
       registerShellVariable()
     } catch (error) {
@@ -468,6 +392,81 @@ export function apply(ctx: LanLinkContext, config?: LanLinkConfig): void {
     }
   }
 
+  /** Remove the file if it is still this process's own revision. */
+  const removeOwnedFile = async (): Promise<void> => {
+    try {
+      const text = await readFile(fileName, 'utf8')
+      if (!text.includes(ownerMarker)) return
+      await unlink(fileName)
+      note(`lan-link: removed ${fileName} on shutdown`)
+    } catch {
+      /* the file is already gone, or another profile owns it now */
+    }
+  }
+
+  /** The config editor, when this profile can persist changes. */
+  const editor = (): ConfigEditorLike | undefined => ctx.get?.('configEditor') as ConfigEditorLike | undefined
+  const entry = ctx.fiber?.entry
+  const readOnlyReason = (): 'no-entry' | 'no-editor' | undefined => {
+    if (entry === undefined || entry.options?.id === undefined) return 'no-entry'
+    if (editor()?.edit === undefined) return 'no-editor'
+    return undefined
+  }
+
+  const snapshot = (): LanLinkSnapshot => ({
+    profile: {
+      ...profile.name === undefined ? {} : { name: profile.name },
+      ...profile.dir === undefined ? {} : { dir: displayPath(profile.dir) }
+    },
+    file: fileName,
+    displayFile: displayPath(fileName),
+    ...live.upstreamPort === undefined ? {} : { upstreamPort: live.upstreamPort },
+    links: live.links,
+    gateway: gatewayConfig === undefined
+      ? { configured: false, listening: false, urls: [], notes: live.gateway.notes, ...live.gateway.error === undefined ? {} : { error: live.gateway.error } }
+      : live.gateway,
+    config: {
+      fileName,
+      fileNameIsExplicit: resolved.fileNameIsExplicit,
+      intervalMs,
+      gateway: gatewaySettings
+    },
+    ...live.writtenAt === undefined ? {} : { writtenAt: live.writtenAt },
+    editable: readOnlyReason() === undefined,
+    ...readOnlyReason() === undefined ? {} : { readOnlyReason: readOnlyReason() },
+    ...live.saveError === undefined ? {} : { saveError: live.saveError }
+  })
+
+  /**
+   * Persist a settings patch into the running row's profile entry.
+   * @param patch - validated fields from the settings page.
+   */
+  const saveSettings = async (patch: SettingsPatch): Promise<void> => {
+    const row = entry
+    const configEditor = editor()
+    if (row === undefined || configEditor?.edit === undefined) {
+      throw new Error('this profile cannot persist configuration')
+    }
+    live.saveError = undefined
+    try {
+      await configEditor.edit(row, (current) => {
+        const existing = current.gateway
+        const gateway = existing !== null && typeof existing === 'object' ? existing as Record<string, unknown> : {}
+        return { ...current, gateway: { ...gateway, ...patch.gateway ?? {} } }
+      })
+    } catch (error) {
+      live.saveError = error instanceof Error ? error.message : String(error)
+      throw error
+    }
+  }
+
+  registerRoutes(ctx, {
+    snapshot,
+    save: saveSettings,
+    readOnlyReason,
+    logger: { info: note, warn }
+  })
+
   const timer = setInterval(() => {
     void tick()
   }, intervalMs)
@@ -475,6 +474,7 @@ export function apply(ctx: LanLinkContext, config?: LanLinkConfig): void {
     ctx.effect?.(() => () => {
       clearInterval(timer)
       if (gateway !== undefined) void gateway.close()
+      void removeOwnedFile()
     }, 'lan-link: publish loop')
   } catch {
     /* ignore: the interval dies with the process anyway */

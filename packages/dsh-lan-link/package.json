@@ -1,7 +1,7 @@
 {
   "name": "dsh-lan-link",
   "version": "0.3.1",
-  "description": "Give this harness process LAN access: publish its authenticated launch links to <harness home>/lan-link.txt (and DSH_LAN_LINK), and optionally serve devices directly on a fixed LAN port — the session is held locally, so a device needs no token.",
+  "description": "Give this harness process LAN access: publish its authenticated launch links to <profile dir>/lan-link.txt (and DSH_LAN_LINK), serve devices directly on a LAN port, and edit the interface, port and allow list from a Web settings page.",
   "license": "MIT",
   "author": "sqzw-x",
   "repository": {
@@ -30,13 +30,16 @@
       "default": "./lib/gateway.js"
     },
     "./cordis.patch.yml": "./cordis.patch.yml",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "lib",
     "scripts",
     "docs",
     "cordis.patch.yml",
+    "locale",
     "README.md",
     "README.en.md",
     "CHANGELOG.md",
@@ -71,10 +74,13 @@
     "dsh": ">=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.2 <0.3.0-0"
   },
   "devDependencies": {
+    "@deepseek-ai/cordis": "catalog:",
     "@types/node": "catalog:",
     "dsh-plugin-toolkit": "workspace:*",
     "tsdown": "catalog:",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "@deepseek-ai/schemastery": "catalog:",
+    "react": "catalog:"
   },
   "dsh": {
     "bundle": {
@@ -84,8 +90,18 @@
       "dshReleases": {
         "0.2.0-rc.2": "compatible",
         "0.2.1-rc.2": "compatible",
-        "0.2.2-rc.1": "compatible"
+        "0.2.2-rc.1": "compatible",
+        "0.2.3-alpha.4": "compatible"
       }
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
     }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "^3.18.4"
   }
 }
