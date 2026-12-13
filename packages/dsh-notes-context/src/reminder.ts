@@ -42,6 +42,8 @@
  * @module dsh-notes-context/reminder
  */
 import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { CompactionEngine } from '@deepseek-ai/dsh-compaction'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { SessionSeq as toSessionSeq } from '@deepseek-ai/dsh-session'
 /* Type-only, erased at build time: loads `dsh-token-meter`'s `Context`
@@ -49,6 +51,7 @@ import { SessionSeq as toSessionSeq } from '@deepseek-ai/dsh-session'
  * whatever mounts the meter. */
 import type {} from '@deepseek-ai/dsh-token-meter'
 import { reminderText, type ReminderKind } from './brief.ts'
+import { effectiveNotesBackend } from './adopt.ts'
 import type { Config as NotesLiveConfig } from './config.ts'
 import { asPressurePolicySource, readPressurePolicy, resolveThresholdTokens } from './engine.ts'
 import type { PressurePolicySource } from './engine.ts'
@@ -111,6 +114,15 @@ interface ReminderState {
 	thresholdKey: string | undefined
 	/** Rollover threshold cached for {@link thresholdKey}, when it resolved. */
 	thresholdTokens: number | undefined
+	/**
+	 * Backend the current hold was armed on, so releasing it reaches the same
+	 * instance the rollover would otherwise run on.
+	 *
+	 * Since DSH 0.2.3 that is usually the Agent preset-scoped backend, which is
+	 * per composition rather than per profile: a `ctx.compaction` read at release
+	 * time could name a different instance, or none at all.
+	 */
+	backend: CompactionEngine | undefined
 }
 
 /** A fresh record for one newly seen session. */
@@ -124,6 +136,7 @@ function newState(): ReminderState {
 		holdRevision: undefined,
 		thresholdKey: undefined,
 		thresholdTokens: undefined,
+		backend: undefined,
 	}
 }
 
@@ -194,12 +207,13 @@ function recoverBoundary(session: Session, state: ReminderState): void {
  */
 async function planReminder(
 	ctx: Context,
+	agent: Agent,
 	session: Session,
 	state: ReminderState,
 	config: NotesLiveConfig,
 	signal: AbortSignal,
 	warnNoEngine: () => void,
-): Promise<{ kind: ReminderKind; boundary: number; revision: number } | undefined> {
+): Promise<{ kind: ReminderKind; boundary: number; revision: number; backend: CompactionEngine } | undefined> {
 	if (!config.enabled.get()) return undefined
 	/* A compaction transaction is open; the window it opens does not exist yet. */
 	if (state.compacting) return undefined
@@ -209,8 +223,9 @@ async function planReminder(
 	const routed = session.requestHeader()?.config
 	if (routed === undefined || routed.provider.length === 0 || routed.model.length === 0) return undefined
 
-	const source = mountedPolicySource(ctx)
-	if (source === undefined) {
+	const backend = effectiveNotesBackend(ctx, agent, config)
+	const source = backend === undefined ? undefined : policySourceOf(backend)
+	if (source === undefined || backend === undefined) {
 		warnNoEngine()
 		return undefined
 	}
@@ -226,7 +241,7 @@ async function planReminder(
 				 * derives from, so the reminder and the backend judge the same
 				 * number. A profile that set only `thresholdRatio` is unaffected:
 				 * the lock is a no-op without `thresholdTokens`. */
-				lockAbsoluteTrigger(ctx, contextWindow, routed)
+				lockAbsoluteTrigger(ctx, backend, contextWindow, routed)
 			}
 			/* Re-read the policy: the lock above replaced the engine's resolved
 			 * config with one carrying this window's ratio, and the band must
@@ -235,7 +250,7 @@ async function planReminder(
 			 * it would schedule a window's reminder against the configured
 			 * default ratio — far above the locked trigger, and therefore never
 			 * delivered before the rollover it is meant to precede. */
-			const policy = readPressurePolicy(mountedPolicySource(ctx) ?? source, routed.provider, routed.model)
+			const policy = readPressurePolicy(policySourceOf(backend) ?? source, routed.provider, routed.model)
 			state.thresholdTokens =
 				contextWindow === undefined
 					? undefined
@@ -274,7 +289,8 @@ async function planReminder(
 		state.holdBoundary = state.boundary
 		state.holdRevision = revision
 		state.remindedBoundary = state.boundary
-		return { kind: 'hold', boundary: state.boundary, revision }
+		state.backend = backend
+		return { kind: 'hold', boundary: state.boundary, revision, backend }
 	}
 
 	/* The hold is armed and unanswered. Re-ask on every deferred step — one line,
@@ -283,51 +299,49 @@ async function planReminder(
 	 * Re-arming does NOT reset the backend's deferral budget: `armHold` touches the
 	 * hold only, never the counter, so this cannot become an unbounded postponement. */
 	if (revision > (state.holdRevision ?? 0)) return undefined
-	return { kind: 'nudge', boundary: state.boundary, revision }
+	return { kind: 'nudge', boundary: state.boundary, revision, backend }
 }
 
 /**
- * Ask the mounted backend to pin its absolute trigger for this window.
+ * Ask the Agent's backend to pin its absolute trigger for this window.
  *
  * Best-effort by design: the backend narrows structurally, so a backend that
- * does not expose {@link NotesCompactionEngine.lockThreshold} simply keeps its
- * ratio, and a lock that throws must not abort the step that is being admitted.
+ * does not expose `lockThreshold` simply keeps its ratio, and a lock that throws
+ * must not abort the step that is being admitted.
  *
- * @param ctx - context holding the optional compaction service.
+ * @param ctx - the plugin context, for the logger.
+ * @param backend - the backend this Agent's rollover will actually run on.
  * @param contextWindow - the adapter-declared window, in tokens.
  * @param routed - the routed provider and model whose window this is.
  */
 function lockAbsoluteTrigger(
 	ctx: Context,
+	backend: CompactionEngine,
 	contextWindow: number,
 	routed: { provider: string; model: string },
 ): void {
-	const service = ctx.get('compaction') as { lockThreshold?: (window: number, target: unknown) => boolean } | undefined
 	try {
-		service?.lockThreshold?.(contextWindow, routed)
+		;(backend as { lockThreshold?: (window: number, target: unknown) => boolean }).lockThreshold?.(contextWindow, routed)
 	} catch (error) {
 		ctx.logger.warn('notes-context: cannot lock the absolute rollover trigger: %o', error)
 	}
 }
 
 /**
- * Read the mounted compaction backend's resolved pressure policy.
+ * Read one compaction backend's resolved pressure policy.
  *
- * `ctx.compaction` is typed as the abstract `CompactionEngine`, which exposes
- * no policy at all — the resolved defaults live on `BasicCompactionEngine`'s
- * public `config` and are materialised in its constructor from private
- * defaults (`dsh-compaction-basic/lib/index.js:59-124`). Narrowing
- * structurally, rather than casting to a concrete class, keeps this honest: a
- * backend that does not expose these fields simply has no predictable band, and
- * the reminder declines to guess one.
+ * The service interface exposes no policy at all — the resolved defaults live on
+ * `BasicCompactionEngine`'s public `config` and are materialised in its
+ * constructor from private defaults (`dsh-compaction-basic/lib/index.js:59-124`).
+ * Narrowing structurally, rather than casting to a concrete class, keeps this
+ * honest: a backend that does not expose these fields simply has no predictable
+ * band, and the reminder declines to guess one.
  *
- * @param ctx - the context holding the optional compaction service.
- * @returns the policy source, or `undefined` when the mounted backend exposes none.
+ * @param backend - the backend this Agent's rollover will actually run on.
+ * @returns the policy source, or `undefined` when that backend exposes none.
  */
-function mountedPolicySource(ctx: Context): PressurePolicySource | undefined {
-	const service = ctx.get('compaction')
-	if (service === undefined) return undefined
-	const config: unknown = (service as { readonly config?: unknown }).config
+function policySourceOf(backend: CompactionEngine): PressurePolicySource | undefined {
+	const config: unknown = (backend as { readonly config?: unknown }).config
 	return asPressurePolicySource(config)
 }
 
@@ -350,12 +364,12 @@ function mountedPolicySource(ctx: Context): PressurePolicySource | undefined {
 export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): void {
 	const states = new WeakMap<Session, ReminderState>()
 	let warnedNoEngine = false
-	/** The mounted backend exposes no readable policy; say so once, not once per step. */
+	/** No readable backend for an Agent; say so once, not once per step. */
 	const warnNoEngine = (): void => {
 		if (warnedNoEngine) return
 		warnedNoEngine = true
 		ctx.logger.warn(
-			'notes-context: the mounted compaction engine exposes no readable pressure policy; the rollover reminder is disabled',
+			'notes-context: this Agent resolves no compaction backend with a readable pressure policy; the rollover reminder is disabled',
 		)
 	}
 
@@ -387,11 +401,11 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
 			const session = agent.session
 			const state = stateOf(session)
 
-			let plan: { kind: ReminderKind; boundary: number; revision: number } | undefined
+			let plan: { kind: ReminderKind; boundary: number; revision: number; backend: CompactionEngine } | undefined
 			try {
 				plan = signal.aborted
 					? undefined
-					: await planReminder(ctx, session, state, config, signal, warnNoEngine)
+					: await planReminder(ctx, agent, session, state, config, signal, warnNoEngine)
 			} catch (error) {
 				ctx.logger.warn('notes-context: rollover reminder check failed: %o', error)
 			}
@@ -401,7 +415,7 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
 			 * asks whether it may proceed. Arming after `next()` would let the
 			 * rollover of this very step bank a notebook the reminder is about to
 			 * declare stale — the gap this plugin exists to close. */
-			if (plan?.kind === 'hold') armHold(ctx, session, plan)
+			if (plan?.kind === 'hold') armHold(ctx, plan.backend, session, plan)
 
 			const decision = await next()
 			if (decision.kind !== 'enter') return decision
@@ -442,7 +456,7 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
 		const revision = latestNotebook(session)?.revision ?? 0
 		if (revision <= (state.holdRevision ?? 0)) return
 		state.holdBoundary = undefined
-		releaseHold(ctx, session)
+		releaseHold(ctx, state.backend, session)
 	})
 }
 
@@ -463,23 +477,23 @@ function isNotebookWrite(data: object): boolean {
 /**
  * Record the hold on the backend, best-effort.
  *
- * The backend narrows structurally: a deployment that mounts a different
+ * The backend narrows structurally: a deployment served by some other
  * compaction provider keeps working, it simply gets no binding behaviour.
  *
- * @param ctx - context holding the optional compaction service.
+ * @param ctx - the plugin context, for the logger.
+ * @param backend - the backend this Agent's rollover will actually run on.
  * @param session - the session the hold belongs to.
  * @param plan - the hold the reminder decided on.
  */
 function armHold(
 	ctx: Context,
+	backend: CompactionEngine | undefined,
 	session: Session,
 	plan: { boundary: number; revision: number },
 ): void {
-	const service = ctx.get('compaction') as
-		| { armHold?: (session: Session, hold: { revision: number; boundary: number }) => void }
-		| undefined
 	try {
-		service?.armHold?.(session, { revision: plan.revision, boundary: plan.boundary })
+		;(backend as { armHold?: (session: Session, hold: { revision: number; boundary: number }) => void })
+			?.armHold?.(session, { revision: plan.revision, boundary: plan.boundary })
 	} catch (error) {
 		ctx.logger.warn('notes-context: cannot arm the rollover hold: %o', error)
 	}
@@ -488,16 +502,20 @@ function armHold(
 /**
  * Tell the backend the held write landed, so the postponed rollover may proceed.
  *
- * Best-effort for the same reason as {@link armHold}: an unmounted or different
+ * Best-effort for the same reason as {@link armHold}: an absent or different
  * backend simply does not hold, and a listener must never fail a step over it.
  *
- * @param ctx - context holding the optional compaction service.
+ * The backend is the one recorded with the hold, not one looked up now: on DSH
+ * 0.2.3 the backend belongs to the Agent's preset, and a fresh lookup could name
+ * a different instance (or none) and leave the real one holding a stale write.
+ *
+ * @param ctx - the plugin context, for the logger.
+ * @param backend - the backend the hold was armed on.
  * @param session - the session whose hold is satisfied.
  */
-function releaseHold(ctx: Context, session: Session): void {
-	const service = ctx.get('compaction') as { releaseHold?: (session: Session) => void } | undefined
+function releaseHold(ctx: Context, backend: CompactionEngine | undefined, session: Session): void {
 	try {
-		service?.releaseHold?.(session)
+		;(backend as { releaseHold?: (session: Session) => void } | undefined)?.releaseHold?.(session)
 	} catch (error) {
 		ctx.logger.warn('notes-context: cannot clear the rollover hold: %o', error)
 	}

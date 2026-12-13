@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { Context } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import { SessionId, SessionStore, SessionSeq } from '@deepseek-ai/dsh-session'
 
 import { updateVolatile } from '@deepseek-ai/cosmokit'
@@ -24,7 +24,9 @@ import {
 	NOTEBOOK_TOOL_DESCRIPTION,
 	NotebookTooLargeError,
 	NotesCompactionEngine,
+	adoptNotesBackend,
 	baseEngineConfig,
+	effectiveNotesBackend,
 	decideHold,
 	latestNotebook,
 	notebookBlock,
@@ -990,4 +992,113 @@ test('an empty notebook still counts as a notebook', async () => {
 	const result = await engine.summarizeForTest(replay(2), { session })
 	assert.equal(calls.length, 0, 'an explicitly cleared notebook must not trigger the fallback')
 	assert.equal(result.llmStreamCall, undefined)
+})
+
+// ---------------------------------------------------------------- preset-owned backend
+//
+// Since DSH 0.2.3 a preset composes its own compaction backend inside an
+// isolate: { compaction: true } realm, so the profile-level engine is not the
+// ctx.compaction a preset Session queries. The row therefore TAKES OVER the
+// backend its Agent already has, and stands down when another one serves that
+// Agent. Everything below runs against the real BasicCompactionEngine, because
+// the takeover re-points a live instance rather than constructing a new one.
+
+/** A context that hosts a session store plus one plain parent-class backend. */
+function newBaseBackend() {
+	const ctx = new Context()
+	const store = new SessionStore(ctx)
+	const backend = new BasicCompactionEngine(ctx, {})
+	return { ctx, store, backend }
+}
+
+/** A stand-in for agentPresets: one method, one fixed answer. */
+function installPresetLookup(ctx, serviceFor) {
+	return new (class extends Service {
+		constructor(owner) {
+			super(owner, 'agentPresets')
+		}
+
+		serviceFor(agent, name) {
+			return serviceFor(agent, name)
+		}
+	})(ctx)
+}
+
+test('the engine inherits the parent backend’s dependency set', () => {
+	// 0.2.3 added sessionProjections to BasicCompactionEngine.inject; a
+	// hand-written list is what left this plugin’s engine unmountable there.
+	// Inheritance is the property under test, not the current names.
+	assert.deepEqual(NotesCompactionEngine.inject, BasicCompactionEngine.inject)
+})
+
+test('a preset-scoped backend becomes this plugin’s engine in place', async () => {
+	const { backend } = newBaseBackend()
+	const config = notesConfig()
+	const adopted = adoptNotesBackend(backend, config)
+	assert.equal(adopted, backend, 'the instance the preset published is the one taken over')
+	assert.equal(backend instanceof NotesCompactionEngine, true)
+	assert.equal(adoptNotesBackend(backend, config), backend, 'adoption is idempotent')
+
+	// The preset row resolved the parent policy; this row’s knobs must reach it.
+	const tuned = adoptNotesBackend(newBaseBackend().backend, notesConfig({ keepRecentTokens: 12345 }))
+	assert.equal(tuned.config.retainTokens, 12345)
+	assert.equal(tuned.config.retainRatio, undefined, 'the losing retention form is dropped')
+
+	// And the taken-over instance really produces the notebook checkpoint.
+	const session = newSession('adopt-1')
+	writeNotebook(session, 'ADOPTED NOTEBOOK', writeOptions())
+	const result = await backend.summarizeForTest(replay(2), { session })
+	assert.equal(result.llmStreamCall, undefined)
+	assert.equal(result.summary[0].text.includes('ADOPTED NOTEBOOK'), true)
+	assert.equal(result.summary[0].text.includes(DEFAULT_ROLLOVER_TEMPLATE), true)
+})
+
+test('an adopted backend honours the hold this plugin arms', () => {
+	const { backend } = newBaseBackend()
+	const adopted = adoptNotesBackend(backend, notesConfig())
+	const session = newSession('adopt-2')
+	writeNotebook(session, 'STALE', writeOptions())
+	adopted.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
+	assert.equal(adopted.heldForTest(session, liveSignal()), true)
+	adopted.releaseHold(session)
+	assert.equal(adopted.heldForTest(session, liveSignal()), false)
+	adopted.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
+	assert.equal(adopted.heldForTest(session, liveSignal()), true)
+})
+
+test('a backend of another class is left alone', () => {
+	// summarize is a fact about BasicCompactionEngine, not about the service
+	// interface: re-pointing an unknown class would replace behaviour this
+	// plugin cannot reproduce.
+	const foreign = { config: { thresholdRatio: 0.5, headroomTokens: 1 }, armHold() {} }
+	assert.equal(adoptNotesBackend(foreign, notesConfig()), undefined)
+	assert.equal(adoptNotesBackend(undefined, notesConfig()), undefined)
+})
+
+test('the effective backend is the Agent’s preset one, or the profile one', () => {
+	const { ctx, backend } = newBaseBackend()
+	const config = notesConfig()
+	// Without a registry the profile-level service serves every Agent.
+	assert.equal(effectiveNotesBackend(ctx, { session: {} }, config), backend)
+
+	// With one, the Agent’s own backend wins — and is adopted on the way out.
+	const other = new Context()
+	new SessionStore(other)
+	const presetBackend = new BasicCompactionEngine(other, {})
+	installPresetLookup(ctx, (agent, name) => (name === 'compaction' ? presetBackend : undefined))
+	const resolved = effectiveNotesBackend(ctx, { session: {} }, config)
+	assert.equal(resolved, presetBackend)
+	assert.equal(presetBackend instanceof NotesCompactionEngine, true)
+})
+
+test('the profile engine stands down for an Agent that has its own backend', async () => {
+	const { ctx, engine } = newEngine()
+	const portal = new Context()
+	new SessionStore(portal)
+	const presetBackend = new BasicCompactionEngine(portal, {})
+	installPresetLookup(ctx, () => presetBackend)
+	const session = newSession('defer-1')
+	// Nothing about this range is compactable; the point is that the profile
+	// engine does not even try, because another instance owns this Agent.
+	assert.equal(await engine.compactIfNeeded({ session }, 'pressure', liveSignal()), null)
 })

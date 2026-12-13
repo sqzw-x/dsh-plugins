@@ -119,6 +119,24 @@ enabled 且 tokens ≥ 压缩阈值
 
 **失败的摘要照旧失败。** 回退分支不吞异常：内置压缩本来就有 `compaction/summary-error` 恢复钩子和 `compactionRetries` 重试，吞掉异常反而会让调用方提交一个空 checkpoint。
 
+## 从 DSH 0.2.3 起：被替换的后端在 preset 里
+
+0.2.3 把 `compaction-basic` 从 profile 顶层搬进了每个 Agent preset 的 `compaction` 组，并给该组加了 `isolate: { compaction: true }`。隔离 realm 是 preset 私有的：profile 或 bundle 的 patch 既不能往 preset 声明里插行，也拿不到会话实际查询的那个 `ctx.compaction`；顶层再挂一个后端，preset 会话根本不会用它。
+
+所以本包做两件事：
+
+1. **顶层照旧挂自己的引擎**，服务「没有 preset 后端」的组合（0.2.2 及更早、headless/SDK 组合、preset 里没挂后端的组合）；
+2. **首次在 `agent/pre-step` 见到某个 Agent 时接管它的 preset 后端**：用 `agentPresets.serviceFor(agent, 'compaction')` 取出该 preset 发布的实例，把实例的原型换成 `NotesCompactionEngine`，再调用 `attachNotes()` 补上这个子类自己的状态（持有表、锁定键、`compaction/end` 监听）并把本行配置里的内置字段覆盖上去。preset 构造时注册的闭包监听器捕获的是实例本身，换原型后它们自动落进本插件的 `summarize` / `compactIfNeeded`，不需要重装。
+
+两条配套规则：
+
+- **顶层引擎对「有自己的后端的 Agent」直接返回 `null`**（见 `servesAnotherBackend`），否则两套监听器会为同一段 surface 竞争：按注册顺序总是顶层先压缩，preset 那套随后再判断一次。
+- **提醒与挂起钉在该 Agent 的后端上**（`ReminderState.backend`），不再读顶层 `ctx.compaction`：挂起必须挂在实际会执行压缩的那个实例上，释放也一样，否则挂起会挂在一个没人查的实例上而永不生效。
+
+一条刻意不踩的边界：preset 挂的是**别的**压缩实现时不接管。`summarize` 是 `BasicCompactionEngine` 的事实、不是 `ctx.compaction` 接口的事实，换一个陌生类的原型会替掉本插件复现不了的行为；这种组合退回「提醒照旧量、界面照旧可见，但不替换」。
+
+**接管时读一次内置字段**（`auto` / `thresholdRatio` / `headroomTokens` / `retainRatio` / `retainTokens` / `maxTokens` / `compactionRetries` / `maxOverflowRetries` / `modelPolicies`）：它们是普通值，本来就要重启才生效；接管之后不再重读，与「只能改配置文件并重启」的既有约定一致。
+
 ## 字段怎么流到 DSH 内置压缩
 
 DSH 内置压缩严格校验配置：不认识的键直接拒绝。所以本插件自己的三个字段不能原样传下去，必须翻译：
