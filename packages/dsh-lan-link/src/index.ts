@@ -24,9 +24,11 @@
  * profile's directory, and an absolute name is used as given. Before that rule,
  * every profile wrote `<harness home>/lan-link.txt`, so two running profiles
  * overwrote each other and the survivor described a process the reader was not
- * talking to. Each revision also carries an owner line (profile and pid) and the
- * plugin deletes the file when its own process disposes it, so a stale file is
- * distinguishable from a live one instead of silently lying.
+ * talking to. Each revision also carries an owner line (profile and pid), and
+ * unloading the plugin row deletes the revision this process wrote — so a stale
+ * file is distinguishable from a live one instead of silently lying. (A process
+ * that is killed outright runs no disposers; the owner line then names a pid
+ * that is gone.)
  *
  * ## Gateway
  *
@@ -152,6 +154,14 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
   // plugin's log output goes to a stdout nobody reads, so the file is the only
   // place a human can see whether the gateway and its self-checks are healthy.
   let gatewayStatus: string[] = []
+  /** The `listening on …` line, kept so the session line can be updated alone. */
+  let gatewayListeningLine: string | undefined
+  /** Status lines that do not belong to the session (allow-list warning, probe). */
+  let gatewayExtra: string[] = []
+  /** When the last on-demand mint attempt ran, so a failure is not retried per tick. */
+  let mintAttemptAt = 0
+  /** Attempts spent on this listener; a missing token is not worth retrying forever. */
+  let mintAttempts = 0
 
   const live: LiveState = { links: { lan: [] }, gateway: emptyGateway() }
 
@@ -210,6 +220,58 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
   }
 
   /**
+   * Publish the gateway's current state into the status document and the file.
+   *
+   * Idempotent: an unchanged set of lines leaves the revision key alone, so a
+   * periodic call does not rewrite the file.
+   *
+   * @param session - whether the host session cookie is held, when known.
+   */
+  const publishGateway = (session: boolean | undefined): void => {
+    if (gatewayListeningLine === undefined || gatewayBoundPort === undefined) return
+    const bound = gatewayBoundPort
+    const sessionText = session === true
+      ? 'minted'
+      : session === false ? 'NOT minted yet (requests answer 401 until it is)' : 'pending'
+    const next = [`${gatewayListeningLine}; session ${sessionText}`, ...gatewayExtra]
+    const changed = next.join('\n') !== gatewayStatus.join('\n')
+    gatewayStatus = next
+    live.gateway = {
+      configured: true,
+      listening: true,
+      boundPort: bound,
+      ...live.upstreamPort === undefined ? {} : { upstreamPort: live.upstreamPort },
+      ...session === undefined ? {} : { sessionMinted: session },
+      urls: gatewayUrls(bound),
+      notes: next.map((line) => line.replace('# gateway status: ', ''))
+    }
+    if (changed) lastKey = undefined
+  }
+
+  /**
+   * Make sure the gateway holds a session, retrying a failed mint on a slow
+   * cadence: the token only becomes available once the web app has advertised
+   * its entry URL, which can happen just after the listener binds.
+   */
+  const syncGatewaySession = (): void => {
+    const running = gateway
+    if (running === undefined || live.gateway.sessionMinted === true) return
+    if (running.sessionReady()) {
+      publishGateway(true)
+      return
+    }
+    if (mintAttempts >= 12) return
+    if (Date.now() - mintAttemptAt < GATEWAY_RETRY_MS / 2) return
+    mintAttemptAt = Date.now()
+    mintAttempts += 1
+    void running.refreshCookie()
+      .then((minted) => {
+        if (gateway === running) publishGateway(minted)
+      })
+      .catch(() => {})
+  }
+
+  /**
    * Start the gateway once the harness port is known, and restart it if that
    * port ever moves. Failures are logged and retried on a slow cadence: a
    * convenience must never take the boot down.
@@ -254,50 +316,41 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
       // background: the mint is one loopback round-trip, and a slow (or
       // blocked) upstream must not hold back the file that says the gateway is
       // up. When it lands, the status line changes and the tick rewrites.
-      const base = [`# gateway status: listening on ${gatewayConfig.listenHost}:${String(bound)} -> http://127.0.0.1:${String(upstreamPort)}`]
+      // The listener is up; the session exchange and the seam probe settle
+      // afterwards. Publishing now keeps a slow loopback round-trip from
+      // holding back the file that says the gateway exists.
+      gatewayListeningLine = `# gateway status: listening on ${gatewayConfig.listenHost}:${String(bound)} -> http://127.0.0.1:${String(upstreamPort)}`
+      gatewayExtra = []
       if (gatewayConfig.allowCidrs.length === 0 && !loopbackBind) {
         const message =
           `lan-link gateway: allowCidrs is empty, so the gateway on ${gatewayConfig.listenHost} admits only this machine; ` +
           'add your LAN range (e.g. 192.168.0.0/24) to admit devices'
         warn(message)
-        base.push(`# gateway status: WARNING ${message.replace('lan-link gateway: ', '')}`)
+        gatewayExtra = [`# gateway status: WARNING ${message.replace('lan-link gateway: ', '')}`]
       }
-      const publish = (session: boolean | undefined, extra: string[]): void => {
-        const sessionLine = session === true
-          ? 'minted'
-          : session === false ? 'NOT minted yet (requests answer 401 until it is)' : 'pending'
-        gatewayStatus = [`${base[0]}; session ${sessionLine}`, ...base.slice(1), ...extra]
-        live.gateway = {
-          configured: true,
-          listening: true,
-          boundPort: bound,
-          upstreamPort,
-          ...session === undefined ? {} : { sessionMinted: session },
-          urls: gatewayUrls(bound),
-          notes: gatewayStatus.map((line) => line.replace('# gateway status: ', ''))
-        }
-        // The revision key ignores the timestamp, so the rewrite happens on the
-        // next tick only if one of these strings actually changed.
-        lastKey = undefined
-      }
-      publish(undefined, [])
+      publishGateway(undefined)
+      // Hold the retry window while this first attempt is in flight.
+      mintAttemptAt = Date.now()
+      mintAttempts = 1
       void started.refreshCookie()
         .catch(() => false)
         .then((minted) => {
           if (gateway !== started) return
           if (!minted) warn('lan-link gateway: the host session cookie could not be minted yet; requests answer 401 until it is')
-          publish(minted, [])
-          if (!gatewayConfig.verifySeam) return
-          return started.probeHostClaimSeam()
-            .then(({ ok, reason }) => {
-              if (gateway !== started) return
-              if (ok) note(`lan-link gateway: host claim verified — ${reason}`)
-              else warn(`lan-link gateway: ${reason}`)
-              publish(minted, [`# gateway status: host claim ${ok ? 'verified' : 'NOT verified'} — ${reason}`])
-            })
-            .catch(() => {})
+          publishGateway(minted)
         })
         .catch(() => {})
+      if (gatewayConfig.verifySeam) {
+        void started.probeHostClaimSeam()
+          .then(({ ok, reason }) => {
+            if (gateway !== started) return
+            if (ok) note(`lan-link gateway: host claim verified — ${reason}`)
+            else warn(`lan-link gateway: ${reason}`)
+            gatewayExtra = [...gatewayExtra, `# gateway status: host claim ${ok ? 'verified' : 'NOT verified'} — ${reason}`]
+            publishGateway(started.sessionReady() ? true : undefined)
+          })
+          .catch(() => {})
+      }
     } catch (error) {
       gatewayFailedAt = Date.now()
       const message = error instanceof Error ? error.message : String(error)
@@ -321,7 +374,10 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
       if (!Number.isSafeInteger(port) || port <= 0) return
       if (live.upstreamPort !== port) live.upstreamPort = port
 
-      if (gatewayConfig !== undefined) await ensureGateway(port)
+      if (gatewayConfig !== undefined) {
+        await ensureGateway(port)
+        syncGatewaySession()
+      }
 
       const linkFor = (address: string): string | undefined => {
         try {

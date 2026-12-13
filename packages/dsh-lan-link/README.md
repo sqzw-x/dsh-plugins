@@ -97,7 +97,7 @@ http://192.168.0.2:19387/?token=…
 
 每次 harness 启动覆盖一次；端口、网卡地址或网关状态变化时会重写。`DSH_LAN_LINK` 优先给网关链接。
 
-文件属于**写它的那个 profile**：相对 `fileName` 落在 profile 目录下，绝对路径照用；`# owner:` 行写明 profile 与 pid，进程退出时会删掉自己写的那份 —— 于是「文件还在」不再等于「链接还有效」。多个 profile 各自监听各自的端口，互不覆盖。
+文件属于**写它的那个 profile**：相对 `fileName` 落在 profile 目录下，绝对路径照用；`# owner:` 行写明 profile 与 pid。插件行卸载时（保存设置、停用、重载都会触发）会删掉自己写的那份；进程被强杀或 `kill` 掉时文件会留下，那时 `# owner:` 里的 pid 就是一个已经不存在的进程 —— 先 `ps -p <pid>` 再信它。多个 profile 各自监听各自的端口，互不覆盖。
 
 ## 安装
 
@@ -159,4 +159,4 @@ node scripts/live-smoke.ts --port 3081 --host 192.168.0.2
 
 ## 回滚
 
-从 profile 的 `dsh.profile.bundles` 里删掉 `dsh-lan-link`（以及 `dependencies` 里的那行）后重启即可；只想关掉对外服务就设 `gateway.enabled: false`。插件正常退出会删掉自己的文件；异常退出留下的那份可以手动删，里面的 token 随进程一起失效。
+从 profile 的 `dsh.profile.bundles` 里删掉 `dsh-lan-link`（以及 `dependencies` 里的那行）后重启即可；只想关掉对外服务就设 `gateway.enabled: false`。插件行卸载时会删掉自己的文件；被强杀留下的那份可以手动删，里面的 token 随进程一起失效。

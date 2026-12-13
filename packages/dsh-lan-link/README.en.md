@@ -97,7 +97,7 @@ http://192.168.0.2:19387/?token=…
 
 The file is rewritten once per harness start, and again whenever the port, the address set or the gateway state changes. `DSH_LAN_LINK` prefers the gateway link.
 
-The file belongs to **the profile that wrote it**: a relative `fileName` resolves under the profile directory, an absolute one is used as given; the `# owner:` line names the profile and pid, and the process deletes its own revision on shutdown — so "the file exists" no longer means "the link works". Separate profiles listen on separate ports and never overwrite each other.
+The file belongs to **the profile that wrote it**: a relative `fileName` resolves under the profile directory, an absolute one is used as given; the `# owner:` line names the profile and pid. Unloading the plugin row (saving settings, disabling, reloading) deletes its own revision; a process that is killed outright leaves the file behind, and the pid in `# owner:` then names a process that no longer exists — check it with `ps -p <pid>` before trusting the links. Separate profiles listen on separate ports and never overwrite each other.
 
 ## Install
 
@@ -161,4 +161,4 @@ It checks that anonymous access returns 200 with both scripts injected, that the
 
 ## Rollback
 
-Remove `dsh-lan-link` from `dsh.profile.bundles` (and the `dependencies` line) and restart; to stop serving devices only, set `gateway.enabled: false`. A clean shutdown deletes the file; one left behind by a crash can be deleted by hand — its token died with the process.
+Remove `dsh-lan-link` from `dsh.profile.bundles` (and the `dependencies` line) and restart; to stop serving devices only, set `gateway.enabled: false`. Unloading the row deletes the file; one left behind by a killed process can be deleted by hand — its token died with the process.
