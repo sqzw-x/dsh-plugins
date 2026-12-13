@@ -117,6 +117,8 @@ export interface LanGatewayHandle {
   close(): Promise<void>
   /** Mint (or re-mint) the host browser-session cookie over loopback. */
   refreshCookie(): Promise<boolean>
+  /** Whether a session cookie from a previous mint is currently held. */
+  sessionReady(): boolean
   /** Confirm the served client bundle still reads the host-claim flag. */
   probeHostClaimSeam(): Promise<HostClaimProbe>
   /** The port currently bound, or the configured port before/after binding. */
@@ -597,6 +599,9 @@ export function startLanGateway(options: LanGatewayOptions): LanGatewayHandle {
     close,
     refreshCookie,
     probeHostClaimSeam,
+    /** Whether the last mint left a cookie to present upstream. */
+    sessionReady: () => cookie !== '',
+
     get boundPort() {
       const address = server.address()
       return typeof address === 'object' && address !== null ? address.port : listenPort
