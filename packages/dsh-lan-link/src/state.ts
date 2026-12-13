@@ -49,7 +49,9 @@ export interface GatewayStatus {
 
 /** The non-secret part of the running configuration. */
 export interface EffectiveConfig {
-  /** Absolute path of the link file. */
+  /** Whether the links are written to disk. */
+  writeFile: boolean
+  /** Absolute path of the link file (used only when {@link writeFile}). */
   fileName: string
   /** Whether the path was named explicitly instead of derived from the profile. */
   fileNameIsExplicit: boolean

@@ -1,11 +1,11 @@
 # dsh-lan-link bundle layer — inserts the loader entry for this package.
 #
 # The row mounts a host plugin that waits for the web server to bind, then
-# writes this process's authenticated launch links to <profile dir>/lan-link.txt
-# (mode 0600) and registers DSH_LAN_LINK in the shell environment. The file
-# belongs to THIS profile: a relative fileName resolves under the profile
-# directory, an absolute one is used as given, and the process deletes its own
-# revision on shutdown.
+# registers DSH_LAN_LINK in the shell environment and serves the LAN settings
+# page. Writing the links to disk is opt-in (`writeFile: true`): when it is on,
+# they land in <profile dir>/lan-link.txt (mode 0600), owned by THIS profile — a
+# relative fileName resolves under the profile directory, an absolute one is
+# used as given, and unloading the row deletes its own revision.
 #
 # With `gateway.enabled: true` it also serves those devices directly: a second
 # listener on this machine's network address that re-issues every request over
@@ -33,6 +33,7 @@
     - id: lan-link
       name: 'dsh-lan-link'
       # config:
+      #   writeFile: false           # write <profile dir>/lan-link.txt for scripts (default off)
       #   fileName: 'lan-link.txt'   # under the profile dir; absolute paths are used as given
       #   intervalMs: 1000           # re-check cadence for port/address changes
       #   gateway:                   # optional LAN gateway (default: off)

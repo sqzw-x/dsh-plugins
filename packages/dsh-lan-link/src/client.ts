@@ -112,7 +112,7 @@ interface Snapshot {
     notes: string[]
     error?: string
   }
-  config: { fileName: string; fileNameIsExplicit: boolean; intervalMs: number; gateway: GatewayConfig }
+  config: { writeFile: boolean; fileName: string; fileNameIsExplicit: boolean; intervalMs: number; gateway: GatewayConfig }
   writtenAt?: string
   editable: boolean
   readOnlyReason?: 'no-entry' | 'no-editor'
@@ -121,6 +121,7 @@ interface Snapshot {
 
 /** The editable form state; every value is a string so typing never fights it. */
 interface Draft {
+  writeFile: boolean
   enabled: boolean
   listenHost: string
   listenPort: string
@@ -153,6 +154,7 @@ function draftOf(snapshot: Snapshot | undefined): Draft | undefined {
   if (snapshot === undefined) return undefined
   const gateway = snapshot.config.gateway
   return {
+    writeFile: snapshot.config.writeFile,
     enabled: gateway.enabled,
     listenHost: gateway.listenHost,
     listenPort: String(gateway.listenPort),
@@ -165,7 +167,8 @@ function draftOf(snapshot: Snapshot | undefined): Draft | undefined {
 function isDirty(draft: Draft | undefined, snapshot: Snapshot | undefined): boolean {
   if (draft === undefined || snapshot === undefined) return false
   const gateway = snapshot.config.gateway
-  return draft.enabled !== gateway.enabled ||
+  return draft.writeFile !== snapshot.config.writeFile ||
+    draft.enabled !== gateway.enabled ||
     draft.listenHost !== gateway.listenHost ||
     draft.listenPort !== String(gateway.listenPort) ||
     draft.allowLoopback !== gateway.allowLoopback ||
@@ -377,8 +380,19 @@ function Field(props: { id: string; label: string; hint?: string; error?: string
   )
 }
 
+/** Replace the launch token in a URL with a fixed mask, keeping the rest readable. */
+function maskedUrl(url: string): string {
+  return url.replace(/([?&]token=)[^&]*/i, (_, prefix: string) => `${prefix}${'•'.repeat(8)}`)
+}
+
 /** The status block: what is listening right now. */
-function StatusSection(props: { snapshot: Snapshot; t: (key: string) => string; onCopied: (message: string) => void }): unknown {
+function StatusSection(props: {
+  snapshot: Snapshot
+  t: (key: string) => string
+  onCopied: (message: string) => void
+  revealed: boolean
+  onToggleReveal: () => void
+}): unknown {
   const { snapshot, t } = props
   const gateway = snapshot.gateway
   const tone = gateway.error !== undefined ? 'error' : gateway.listening ? 'ok' : gateway.configured ? 'warn' : undefined
@@ -403,17 +417,32 @@ function StatusSection(props: { snapshot: Snapshot; t: (key: string) => string; 
           h('span', { className: 'll-badge', 'data-tone': gateway.sessionMinted === undefined ? undefined : gateway.sessionMinted ? 'ok' : 'warn' },
             gateway.sessionMinted === true ? t('sessionMinted') : t('sessionPending')))),
         h('div', { className: 'll-row' }, h('dt', null, t('profileLabel')), h('dd', null, snapshot.profile.name ?? '—')),
-        h('div', { className: 'll-row' }, h('dt', null, t('fileLabel')), h('dd', null, h('code', { title: snapshot.file }, snapshot.displayFile))),
-        h('div', { className: 'll-row' }, h('dt', null, null), h('dd', null, snapshot.writtenAt === undefined ? t('never') : snapshot.writtenAt))
+        h('div', { className: 'll-row' }, h('dt', null, t('fileLabel')), h('dd', null,
+          snapshot.config.writeFile
+            ? h('code', { title: snapshot.file }, snapshot.displayFile)
+            : t('fileOff'))),
+        snapshot.config.writeFile
+          ? h('div', { className: 'll-row' }, h('dt', null, null), h('dd', null, snapshot.writtenAt === undefined ? t('never') : snapshot.writtenAt))
+          : null
       ),
       gateway.error === undefined ? null : h('p', { className: 'll-error', role: 'alert' }, gateway.error),
       gateway.notes.length === 0 ? null : h('ul', { className: 'll-notes' }, ...gateway.notes.map((line, index) => h('li', { key: `note-${String(index)}` }, line)))
     ),
-    h('div', { className: 'll-section-head' }, h('h2', { className: 'll-section-title' }, t('linksTitle'))),
+    h('div', { className: 'll-section-head' },
+      h('h2', { className: 'll-section-title' }, t('linksTitle')),
+      links.some((link) => link.url.includes('token='))
+        ? h('button', {
+            type: 'button',
+            className: 'll-btn ll-btn--sm ll-btn--outline',
+            onClick: props.onToggleReveal,
+            'aria-pressed': props.revealed ? 'true' : 'false'
+          }, props.revealed ? t('hideTokens') : t('showTokens'))
+        : null
+    ),
     links.length === 0
       ? h('p', { className: 'll-hint' }, t('linksEmpty'))
       : h('ul', { className: 'll-links' }, ...links.map((link) => h('li', { key: link.key, className: 'll-link' },
-          h('code', { title: link.url }, link.url),
+          h('code', { title: props.revealed ? link.url : t('tokenHiddenHint') }, props.revealed ? link.url : maskedUrl(link.url)),
           h(CopyButton, { value: link.url, t, onCopied: props.onCopied })
         ))),
     h('p', { className: 'll-hint' }, t('tokenHint'))
@@ -437,6 +466,16 @@ function FormSection(props: {
       h('span', { className: 'll-section-meta' }, snapshot.config.fileNameIsExplicit ? snapshot.displayFile : t('fileLabel'))
     ),
     h('div', { className: 'll-form' },
+      h('div', { className: 'll-toggle' },
+        h(Switch, {
+          checked: draft.writeFile,
+          label: t('writeFile'),
+          disabled: props.disabled,
+          onChange: (next: boolean) => set({ writeFile: next })
+        }),
+        h('span', null, t('writeFile')),
+        h('p', { className: 'll-hint' }, t('writeFileHint'))
+      ),
       h('div', { className: 'll-toggle' },
         h(Switch, {
           checked: draft.enabled,
@@ -505,6 +544,7 @@ function LanLinkPanel(props: { t: (key: string) => string }): unknown {
   const [error, setError] = react.useState<string | undefined>(undefined)
   const [notice, setNotice] = react.useState<string | undefined>(undefined)
   const [pending, setPending] = react.useState(false)
+  const [revealed, setRevealed] = react.useState<boolean>(false)
   const alive = react.useRef(true)
 
   const load = react.useCallback(async (): Promise<void> => {
@@ -560,6 +600,7 @@ function LanLinkPanel(props: { t: (key: string) => string }): unknown {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({
+          writeFile: draft.writeFile,
           gateway: {
             enabled: draft.enabled,
             listenHost: draft.listenHost.trim(),
@@ -599,7 +640,7 @@ function LanLinkPanel(props: { t: (key: string) => string }): unknown {
           h('span', { className: 'll-banner-text' }, readOnlyText)),
         snapshot === undefined
           ? h('p', { className: 'll-hint' }, t('statusIdle'))
-          : h(StatusSection, { snapshot, t, onCopied: setNotice }),
+          : h(StatusSection, { snapshot, t, onCopied: setNotice, revealed, onToggleReveal: () => setRevealed(!revealed) }),
         snapshot === undefined || draft === undefined
           ? null
           : h(FormSection, {
