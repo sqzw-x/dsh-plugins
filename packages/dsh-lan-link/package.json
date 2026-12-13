@@ -1,6 +1,6 @@
 {
   "name": "dsh-lan-link",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "Give this harness process LAN access: publish its authenticated launch links to <profile dir>/lan-link.txt (and DSH_LAN_LINK), serve devices directly on a LAN port, and edit the interface, port and allow list from a Web settings page.",
   "license": "MIT",
   "author": "sqzw-x",
