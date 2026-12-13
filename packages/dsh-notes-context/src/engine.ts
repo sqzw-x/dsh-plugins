@@ -191,6 +191,7 @@ import { decideHold } from './hold.ts'
 import type { ArmedHold } from './hold.ts'
 import { notebookBlock } from './inject.ts'
 import { latestNotebook, CONTEXT_NOTES_TOOL_NAME, type NotebookState } from './notebook.ts'
+import { scopedCompactionFor } from './preset.ts'
 
 /**
  * Structural mirror of the parent's `SummarizationInput`
@@ -458,7 +459,7 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 	 * Named `notes` rather than `config` because `config` is the parent's own
 	 * public, authoritative resolved policy.
 	 */
-	readonly notes: NotesCompactionEngineConfig
+	notes!: NotesCompactionEngineConfig
 
 	/**
 	 * Deliberately **no** `static Config` override.
@@ -474,11 +475,19 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 	 */
 
 	/**
-	 * Inherited from `BasicCompactionEngine` (`dsh-compaction-basic/lib/index.js:801-805`)
-	 * and restated so the required services stay visible at this class's own
-	 * declaration.
+	 * Exactly the parent's dependency set, read at class-definition time.
+	 *
+	 * Restating the list by hand is how this plugin broke on DSH 0.2.3:
+	 * `BasicCompactionEngine` began reading `ctx.sessionProjections` from its
+	 * constructor, this class still declared the 0.2.2 three, and the child fiber
+	 * refused the service ("cannot get property \"sessionProjections\" without
+	 * inject") — so the engine never mounted, `ctx.compaction` stayed unprovided,
+	 * and the reminder disabled itself while the session's preset compacted with
+	 * its own LLM summary. The inheritance also keeps the older releases working:
+	 * on 0.2.2 the parent declares three names, and adding a fourth would leave
+	 * this fiber waiting for a service that release does not have.
 	 */
-	static override inject = ['llm', 'tokenMeter', 'sessions']
+	static override inject = BasicCompactionEngine.inject
 
 	/**
 	 * @param ctx - context providing the parent's injected services.
@@ -486,7 +495,38 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 	 */
 	constructor(ctx: Context, config: NotesCompactionEngineConfig) {
 		super(ctx, baseEngineConfig(config))
+		this.attachNotes(config)
+	}
+
+	/** The last `provider/model` whose absolute trigger was locked into {@link config}. */
+	private lockedTarget: string | undefined
+
+	/** Wired once, by the constructor or by {@link attachNotes} during adoption. */
+	private attached = false
+
+	/**
+	 * Wire this instance's notes half.
+	 *
+	 * Split out of the constructor because an instance adopted from an Agent
+	 * preset never runs it (see `./adopt.ts`): the preset constructed the parent
+	 * class, so this class's own state — the hold tables and the locked-target
+	 * key — and the boundary listener have to be installed afterwards. The
+	 * policy is rebased onto this plugin's configuration at the same time, since
+	 * the preset's row owns the parent's knobs and this row owns the trigger.
+	 *
+	 * Idempotent, so a second adoption of the same instance cannot reset a hold
+	 * or re-register the listener.
+	 *
+	 * @param config - the composed, already-resolved configuration holding live handles.
+	 */
+	attachNotes(config: NotesCompactionEngineConfig): void {
+		if (this.attached) return
+		this.attached = true
 		this.notes = config
+		this.holds = new WeakMap()
+		this.holdDefers = new WeakMap()
+		this.lockedTarget = undefined
+		this.rebasePolicy(config)
 		this.ctx.on('session/event', (session, event) => {
 			/* A boundary closes the window the hold belonged to. Clearing here — rather
 			 * than relying on the revision comparison alone — keeps a stale hold from
@@ -499,8 +539,29 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 		})
 	}
 
-	/** The last `provider/model` whose absolute trigger was locked into {@link config}. */
-	private lockedTarget: string | undefined
+	/**
+	 * Overlay this plugin's base knobs onto the instance's resolved policy.
+	 *
+	 * Starts from the policy the instance already resolved — the parent's own
+	 * defaults plus whatever the composing row set — and applies only the knobs
+	 * this plugin's row names, so no default is restated here and a preset row
+	 * that tuned retention keeps its tuning where this row stays silent.
+	 * `retainRatio` and `retainTokens` are mutually exclusive at the parent
+	 * (`dsh-compaction-basic/src/config.ts:292-294`), and the merged object is
+	 * never re-validated, so the losing form is deleted rather than left beside
+	 * the winner.
+	 *
+	 * @param config - the composed configuration whose base keys this row owns.
+	 */
+	private rebasePolicy(config: NotesCompactionEngineConfig): void {
+		const base = baseEngineConfig(config) as Record<string, unknown>
+		const next: Record<string, unknown> = { ...this.config, ...base }
+		if (base['retainTokens'] !== undefined) delete next['retainRatio']
+		else if (base['retainRatio'] !== undefined) delete next['retainTokens']
+		/* The parent resolves this object once and then only reads it; freezing the
+		 * replacement keeps a stray write from silently changing the trigger. */
+		;(this as unknown as { config: unknown }).config = Object.freeze(next)
+	}
 
 	/**
 	 * The reminder this session is currently HELD for, one entry per session.
@@ -513,7 +574,7 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 	 * backend's own measurement — and an upstream usage report that disagrees with
 	 * the estimate opens a gap in which the rollover banks an old notebook.
 	 */
-	private readonly holds = new WeakMap<Session, ArmedHold>()
+	private holds!: WeakMap<Session, ArmedHold>
 
 	/**
 	 * How many rollovers this session has had postponed for an unanswered hold.
@@ -523,7 +584,7 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 	 * window. Once the budget is spent the rollover proceeds with the notebook that
 	 * exists, exactly as it did before this plugin learned to hold.
 	 */
-	private readonly holdDefers = new WeakMap<Session, number>()
+	private holdDefers!: WeakMap<Session, number>
 
 	/** Register the hold this session's reminder injected, keyed to one boundary. */
 	armHold(session: Session, hold: ArmedHold): void {
@@ -736,6 +797,14 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 		trigger: 'pressure' | 'context-overflow',
 		signal: AbortSignal,
 	): Promise<Awaited<ReturnType<BasicCompactionEngine['compactIfNeeded']>>> {
+		/* One Agent, one backend. Since DSH 0.2.3 a preset-composed Agent already
+		 * has a backend of its own (`./preset.ts`), and this profile-level engine
+		 * still observes every Agent through its own listeners. Whichever instance
+		 * the Agent actually queries is the one that must run the transaction —
+		 * usually this same class, adopted into the preset's realm by `./adopt.ts` —
+		 * so the other one stands down instead of racing it for the same surface. */
+		const scoped = scopedCompactionFor(this.ctx, agent)
+		if (scoped !== undefined && scoped !== this) return null
 		if (trigger === 'pressure' && this.heldForNotebook(agent.session, signal)) return null
 		return super.compactIfNeeded(agent, trigger, signal)
 	}

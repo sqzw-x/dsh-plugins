@@ -124,7 +124,9 @@ dsh --profile <profile> --dump-config   # 确认两层都生效
 dsh plugin --profile <profile> add "github:sqzw-x/dsh-plugins#path:packages/dsh-notes-context"
 ```
 
-组合包含两行 patch：停用 `compaction-basic`，挂载本包。
+组合包含两行 patch：停用配置层级的 `compaction-basic`，挂载本包。
+
+**DSH 0.2.3 起压缩后端在 Agent preset 里**（`presets/*.patch.yml` 的 `compaction` 组，带 `isolate: { compaction: true }`）。那一层是 preset 私有的 realm，profile 或 bundle 的 patch 既改不到、也看不到；本包不会要求你改 preset——挂载后首次见到某个会话时，它会通过 `agentPresets.serviceFor(agent, 'compaction')` 接管该 preset 已经挂好的后端，因此压力压缩、`/compact`、上下文溢出恢复读到的都是同一份静态滚动。preset 挂的是别的压缩实现时保持原样（只做提醒，不接管）。
 
 ## 限制
 

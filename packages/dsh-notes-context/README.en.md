@@ -178,7 +178,16 @@ pnpm prints to the profile's `pnpm-workspace.yaml`, then retry:
 dsh plugin --profile <profile> add "github:sqzw-x/dsh-plugins#path:packages/dsh-notes-context"
 ```
 
-The bundle contains two patch rows: it disables `compaction-basic` and mounts this package.
+The bundle contains two patch rows: it disables the profile-level `compaction-basic` and
+mounts this package.
+
+**Since DSH 0.2.3 the compaction backend lives in the Agent preset** (the `compaction` group of
+`presets/*.patch.yml`, with `isolate: { compaction: true }`). That group is a realm private to
+the preset: a profile or bundle patch can neither change nor see it. This package therefore does
+not ask you to edit a preset — the first time it sees a session, it takes over the backend that
+preset already mounted, through `agentPresets.serviceFor(agent, 'compaction')`, so pressure
+compaction, `/compact` and context-overflow recovery all read the same static rollover. A preset
+that mounts a different compaction implementation is left alone (the reminder still measures it).
 
 ## Limitations
 

@@ -32,7 +32,7 @@
  *
  * 1. registers the model-facing tools and the per-window reminder, then
  * 2. mounts {@link NotesCompactionEngine} as a **child plugin** so it becomes
- *    `ctx.compaction`.
+ *    the profile-level `ctx.compaction`.
  *
  * Both halves receive the same resolved configuration object from the single
  * composed schema in `schema.ts`, so the profile author writes one `config:`
@@ -40,10 +40,29 @@
  * this row's plugin class because a Cordis class plugin's constructor would
  * *replace* `apply` — the two halves would then never both run from one row.
  *
- * **The base backend must be disabled in the same patch layer.** Two providers
- * for one service conflict: `ctx.reflect.provide` throws, the losing fiber is
- * logged and left `FAILED`, and which one loses is decided by service
- * availability order rather than by anything the profile author controls.
+ * ## The preset owns the backend, since DSH 0.2.3
+ *
+ * A shipped profile now composes its compaction backend **inside each Agent
+ * preset** (`presets/*.patch.yml` → `plugins` → the `compaction` group) under
+ * `isolate: { compaction: true }`. That realm is private to the preset subtree:
+ * the profile-level engine above is a different `ctx.compaction` instance that
+ * a preset-composed Session never queries, and a profile or bundle patch cannot
+ * insert a row into a preset declaration at all.
+ *
+ * So the row does both jobs. Its engine keeps serving every Agent that has no
+ * preset backend of its own, and `adopt.ts` takes over the preset's backend —
+ * reached through `agentPresets.serviceFor(agent, 'compaction')` — the first time
+ * the row sees that Agent, so pressure, `/compact`, context-overflow recovery
+ * and any other reader of `ctx.compaction` all run the notebook summarizer. The
+ * profile engine stands down for an Agent that has its own backend, so the two
+ * instances cannot race for the same surface.
+ *
+ * **The profile-level base backend must still be disabled in the same patch
+ * layer.** Two providers for one service conflict: `ctx.reflect.provide` throws,
+ * the losing fiber is logged and left `FAILED`, and which one loses is decided by
+ * service availability order rather than by anything the profile author controls.
+ * Disabling it also removes its own automatic listeners, which would otherwise
+ * compact preset Sessions with a model-written summary.
  *
  * ## Disabling
  *
@@ -69,6 +88,16 @@ import { registerTools } from './tools.ts'
 import { registerNotesReminder } from './reminder.ts'
 
 export { NotesCompactionEngine } from './engine.ts'
+export { adoptNotesBackend, effectiveNotesBackend } from './adopt.ts'
+export { scopedCompactionFor, untraced } from './preset.ts'
+export {
+	asPressurePolicySource,
+	readPressurePolicy,
+	resolveThresholdTokens,
+	type PressurePolicy,
+	type PressurePolicyOverride,
+	type PressurePolicySource,
+} from './engine.ts'
 export { Config, type ResolvedPluginConfig } from './schema.ts'
 export {
 	DEFAULT_ROLLOVER_TEMPLATE,
@@ -101,8 +130,10 @@ export const name = 'notes-context'
  * Service dependencies of the entry row.
  *
  * `tools` is where the model-facing half registers. `tokenMeter` and `llm` are
- * what the reminder needs to resolve pressure and the routed model, and the
- * child engine injects `llm`, `tokenMeter` and `sessions` itself.
+ * what the reminder needs to resolve pressure and the routed model. The child
+ * engine inherits the parent backend's own dependency set, and the preset
+ * registry is read through `ctx.get()` because it is optional: a profile
+ * without presets has no `agentPresets` service and must still boot.
  */
 export const inject = ['tools', 'tokenMeter', 'llm']
 
