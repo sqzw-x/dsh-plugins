@@ -138,7 +138,7 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
   const resolved = readConfig(config, profile)
   const gatewaySettings = readGatewaySettings((config ?? {}).gateway)
   const gatewayConfig = resolved.gateway
-  const { fileName, intervalMs } = resolved
+  const { fileName, intervalMs, writeFile } = resolved
   const ownerMarker = `# owner: profile ${profile.name ?? '-'} (pid ${String(process.pid)})`
 
   let lastKey: string | undefined
@@ -398,6 +398,13 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
       const gatewayAll = gatewayBoundPort === undefined ? [] : gatewayUrls(gatewayBoundPort)
       const gatewayLan = gatewayAll.filter((url) => !url.startsWith('http://127.0.0.1:'))
 
+      // The live view and the shell variable do not depend on the file: the
+      // settings page reads them, and a shell still wants one entry point.
+      live.links = { loopback, lan }
+      lastLanUrl = gatewayLan[0] ?? lan.at(-1)?.url ?? loopback
+      registerShellVariable()
+      if (!writeFile) return
+
       // The revision key deliberately excludes the timestamp: a tick that
       // changed nothing must not touch the file, or the publisher would write
       // once per interval forever.
@@ -437,11 +444,8 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
 
       await writeOwnerOnly(fileName, text)
       lastKey = key
-      lastLanUrl = gatewayLan[0] ?? lan.at(-1)?.url ?? loopback
-      live.links = { loopback, lan }
       live.writtenAt = writtenAt
       note(`lan-link: wrote ${fileName} (${String(lan.length)} LAN link(s), gateway ${gatewayBoundPort === undefined ? 'off' : `port ${String(gatewayBoundPort)}`})`)
-      registerShellVariable()
     } catch (error) {
       // Never rethrow: a convenience must not be able to fail a boot entry.
       warn(`lan-link: ${String(error)}`)
@@ -482,6 +486,7 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
       ? { configured: false, listening: false, urls: [], notes: live.gateway.notes, ...live.gateway.error === undefined ? {} : { error: live.gateway.error } }
       : live.gateway,
     config: {
+      writeFile,
       fileName,
       fileNameIsExplicit: resolved.fileNameIsExplicit,
       intervalMs,
@@ -508,7 +513,9 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
       await configEditor.edit(row, (current) => {
         const existing = current.gateway
         const gateway = existing !== null && typeof existing === 'object' ? existing as Record<string, unknown> : {}
-        return { ...current, gateway: { ...gateway, ...patch.gateway ?? {} } }
+        const next: Record<string, unknown> = { ...current, gateway: { ...gateway, ...patch.gateway ?? {} } }
+        if (patch.writeFile !== undefined) next.writeFile = patch.writeFile
+        return next
       })
     } catch (error) {
       live.saveError = error instanceof Error ? error.message : String(error)
@@ -530,7 +537,7 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
     ctx.effect?.(() => () => {
       clearInterval(timer)
       if (gateway !== undefined) void gateway.close()
-      void removeOwnedFile()
+      if (writeFile) void removeOwnedFile()
     }, 'lan-link: publish loop')
   } catch {
     /* ignore: the interval dies with the process anyway */

@@ -6,8 +6,9 @@
  * The script starts nothing but the gateway itself (it does not install the
  * plugin), so it is safe to run at any time; it binds the requested port for a
  * few seconds and releases it afterwards. It needs a live harness and its
- * launch token, which it reads from the newest lan-link.txt it can find: the
- * harness home (older layouts) or any profile directory under it.
+ * launch token, taken from `--token`, then from the `DSH_LAN_LINK` shell
+ * variable, then from the newest lan-link.txt it can find (the file is opt-in
+ * now: the Web settings page shows the same links).
  *
  * Usage:
  *   node scripts/live-smoke.ts
@@ -94,11 +95,16 @@ const linkText = (() => {
 const host = args.host ?? firstLanAddress()
 const listenPort = Number(args.port ?? 3081)
 const harnessPort = Number(args['harness-port'] ?? /harness port (\d+)/.exec(linkText)?.[1] ?? 3080)
-const token = args.token ?? /[?&]token=([A-Za-z0-9_-]+)/.exec(linkText)?.[1]
+const token = args.token ??
+  /[?&]token=([A-Za-z0-9_-]+)/.exec(process.env.DSH_LAN_LINK ?? '')?.[1] ??
+  /[?&]token=([A-Za-z0-9_-]+)/.exec(linkText)?.[1]
 const allowCidrs = args['allow-cidrs'] !== undefined ? String(args['allow-cidrs']).split(',') : [`${host.split('.').slice(0, 3).join('.')}.0/24`]
 
 if (token === undefined) {
-  console.error(`no launch token: pass --token, or let ${linkFile} exist (written by this plugin's publisher)`)
+  console.error(
+    'no launch token: pass --token, export DSH_LAN_LINK in a shell this harness started, ' +
+    'copy a link from the LAN settings page, or enable config.writeFile and let the publisher write it'
+  )
   process.exit(2)
 }
 

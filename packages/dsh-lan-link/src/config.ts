@@ -34,6 +34,9 @@ export const GATEWAY_RETRY_MS = 10_000
 /** Largest accepted settings body: the form is a handful of fields. */
 export const MAX_BODY_BYTES = 64 * 1024
 
+/** Default for {@link Config.writeFile}: the settings page replaced the file. */
+export const DEFAULT_WRITE_FILE = false
+
 /** Public shape of the `gateway` config block. */
 export interface LanLinkGatewayOptions {
   /** Turn the LAN gateway on; absent or false keeps publisher-only behaviour. */
@@ -58,6 +61,8 @@ export interface LanLinkGatewayOptions {
 
 /** Public shape of the plugin row configuration (also the settings schema). */
 export interface Config {
+  /** Write the links to disk. Off by default: the settings page is the surface. */
+  writeFile?: boolean
   /** Target file name; relative names resolve under the profile directory. */
   fileName?: string
   /** How often to re-check the bound port and addresses, in ms. */
@@ -74,6 +79,8 @@ export interface Config {
  * descriptions are user-facing: they are what the Plugins page renders.
  */
 export const Config: Schema<Config> = Schema.object({
+  writeFile: Schema.boolean().default(false)
+    .description('Write the launch links to a file on disk. Off by default: the Web settings page shows the same links, and DSH_LAN_LINK carries one into the shell.'),
   fileName: Schema.string().default('')
     .description('File the links are written to. Empty uses <profile dir>/lan-link.txt; a relative name is taken from the profile directory.'),
   intervalMs: Schema.number().default(DEFAULT_INTERVAL_MS)
@@ -128,6 +135,8 @@ export interface GatewayConfig {
 
 /** Normalized plugin options. */
 export interface ResolvedConfig {
+  /** Whether the links are written to disk at all. */
+  writeFile: boolean
   /** Absolute path of the link file. */
   fileName: string
   /** Whether {@link fileName} was named explicitly (absolute or relative). */
@@ -260,6 +269,7 @@ export function readGatewaySettings(raw: unknown): GatewaySettings {
  */
 export function readConfig(config: unknown, profile?: ProfileFacts): ResolvedConfig {
   const source = config !== null && typeof config === 'object' ? config as Record<string, unknown> : {}
+  const writeFile = source.writeFile === true
   const rawName = typeof source.fileName === 'string' ? source.fileName.trim() : ''
   const fileNameIsExplicit = rawName !== ''
   const name = fileNameIsExplicit ? rawName : DEFAULT_FILE_NAME
@@ -269,7 +279,7 @@ export function readConfig(config: unknown, profile?: ProfileFacts): ResolvedCon
     source.intervalMs > 0
     ? source.intervalMs
     : DEFAULT_INTERVAL_MS
-  return { fileName, fileNameIsExplicit, intervalMs, gateway: readGatewayConfig(source.gateway) }
+  return { writeFile, fileName, fileNameIsExplicit, intervalMs, gateway: readGatewayConfig(source.gateway) }
 }
 
 /** One rejected settings field. */
@@ -282,6 +292,7 @@ export interface SettingsIssue {
 
 /** What the settings form may change. Everything else stays in the profile patch. */
 export interface SettingsPatch {
+  writeFile?: boolean
   gateway?: {
     enabled?: boolean
     listenHost?: string
@@ -306,8 +317,14 @@ export function readSettingsPatch(input: unknown): { patch?: SettingsPatch; issu
   if (input === null || typeof input !== 'object') {
     return { issues: [{ field: '', message: 'expected an object with a gateway block' }] }
   }
-  const raw = (input as { gateway?: unknown }).gateway
-  if (raw === undefined) return { patch: {}, issues }
+  const top = input as { writeFile?: unknown; gateway?: unknown }
+  const settings: SettingsPatch = {}
+  if (top.writeFile !== undefined) {
+    if (typeof top.writeFile !== 'boolean') issues.push({ field: 'writeFile', message: 'expected true or false' })
+    else settings.writeFile = top.writeFile
+  }
+  const raw = top.gateway
+  if (raw === undefined) return issues.length > 0 ? { issues } : { patch: settings, issues }
   if (raw === null || typeof raw !== 'object') {
     return { issues: [{ field: 'gateway', message: 'expected an object' }] }
   }
@@ -353,7 +370,7 @@ export function readSettingsPatch(input: unknown): { patch?: SettingsPatch; issu
       if (REJECTED.size === 0) gateway.allowCidrs = ranges
     }
   }
-  return issues.length > 0 ? { issues } : { patch: { gateway }, issues }
+  return issues.length > 0 ? { issues } : { patch: { ...settings, gateway }, issues }
 }
 
 export { parseCidrEntry }

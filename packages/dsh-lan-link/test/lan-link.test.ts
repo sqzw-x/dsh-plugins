@@ -105,7 +105,7 @@ test('stays silent — and never throws — without its services', async () => {
   await withHarnessHome(async (home) => {
     const ctx = fakeContext()
     try {
-      assert.doesNotThrow(() => apply(ctx, { intervalMs: 20 }))
+      assert.doesNotThrow(() => apply(ctx, { writeFile: true, intervalMs: 20 }))
       assert.equal(await waitForFile(join(home, 'lan-link.txt'), 200), undefined)
     } finally {
       ctx.dispose()
@@ -119,7 +119,7 @@ test('waits for a bound port before writing', async () => {
     const webServer = { port: 0 }
     const ctx = fakeContext({ webServer, connection: workingConnection })
     try {
-      apply(ctx, { intervalMs: 20 })
+      apply(ctx, { writeFile: true, intervalMs: 20 })
       assert.equal(await waitForFile(file, 200), undefined)
       webServer.port = 19387
       assert.ok((await waitForFile(file)) !== undefined, 'file appears once the port is bound')
@@ -136,7 +136,7 @@ test('writes one link per address, 0600, and registers DSH_LAN_LINK once', async
     const shellEnv = { register: (entry) => registered.push(entry) }
     const ctx = fakeContext({ webServer: { port: 19387 }, connection: workingConnection, shellEnv })
     try {
-      apply(ctx, { intervalMs: 20 })
+      apply(ctx, { writeFile: true, intervalMs: 20 })
       const text = await waitForFile(file)
       assert.ok(text !== undefined, 'file is written')
       assert.match(text, /http:\/\/127\.0\.0\.1:19387\/\?token=fake-token/)
@@ -170,7 +170,7 @@ test('does not rewrite the file while nothing changes, and rewrites on a port ch
     const webServer = { port: 19387 }
     const ctx = fakeContext({ webServer, connection: workingConnection })
     try {
-      apply(ctx, { intervalMs: 20 })
+      apply(ctx, { writeFile: true, intervalMs: 20 })
       assert.ok((await waitForFile(file)) !== undefined)
       const before = (await stat(file)).mtimeMs
       await new Promise((resolve) => setTimeout(resolve, 200))
@@ -196,7 +196,7 @@ test('accepts an absolute fileName outside the harness home', async () => {
   const file = join(directory, 'nested', 'lan-link.txt')
   const ctx = fakeContext({ webServer: { port: 19387 }, connection: workingConnection })
   try {
-    apply(ctx, { fileName: file, intervalMs: 20 })
+    apply(ctx, { writeFile: true, fileName: file, intervalMs: 20 })
     assert.ok((await waitForFile(file)) !== undefined, 'absolute path is honoured')
   } finally {
     ctx.dispose()
@@ -215,7 +215,7 @@ test('survives a throwing connection service', async () => {
       }
     })
     try {
-      assert.doesNotThrow(() => apply(ctx, { intervalMs: 20 }))
+      assert.doesNotThrow(() => apply(ctx, { writeFile: true, intervalMs: 20 }))
       assert.equal(await waitForFile(join(home, 'lan-link.txt'), 200), undefined)
     } finally {
       ctx.dispose()
@@ -256,6 +256,7 @@ test('gateway: starts on the requested interface, publishes its link first, and 
       // The production shape: every interface, with the allow list narrowing
       // admission to the range the owner controls (here: this machine only).
       apply(ctx, {
+        writeFile: true,
         intervalMs: 20,
         gateway: { enabled: true, listenHost: '0.0.0.0', listenPort: 0, allowCidrs: ['127.0.0.0/8'], verifySeam: false }
       })
@@ -306,7 +307,7 @@ test('defaults the file to the running profile, never the shared harness home', 
       profile: { name: 'web', dir: profileDir }
     })
     try {
-      apply(ctx, { intervalMs: 20 })
+      apply(ctx, { writeFile: true, intervalMs: 20 })
       const text = await waitForFile(join(profileDir, 'lan-link.txt'))
       assert.ok(text !== undefined, 'the profile owns the file')
       assert.match(text, /# owner: profile web \(pid \d+\)/)
@@ -327,7 +328,7 @@ test('a relative fileName resolves under the profile as well', async () => {
       profile: { name: 'web', dir: profileDir }
     })
     try {
-      apply(ctx, { fileName: 'custom-links.txt', intervalMs: 20 })
+      apply(ctx, { writeFile: true, fileName: 'custom-links.txt', intervalMs: 20 })
       assert.ok((await waitForFile(join(profileDir, 'custom-links.txt'))) !== undefined)
       assert.equal(await waitForFile(join(home, 'custom-links.txt'), 200), undefined)
     } finally {
@@ -341,7 +342,7 @@ test('deletes its own file on shutdown, and leaves another process\'s alone', as
   await withHarnessHome(async (home) => {
     const file = join(home, 'lan-link.txt')
     const ctx = fakeContext({ webServer: { port: 19387 }, connection: workingConnection })
-    apply(ctx, { intervalMs: 20 })
+    apply(ctx, { writeFile: true, intervalMs: 20 })
     assert.ok((await waitForFile(file)) !== undefined)
     ctx.dispose()
     const until = Date.now() + 2000
@@ -356,7 +357,7 @@ test('deletes its own file on shutdown, and leaves another process\'s alone', as
     const file = join(home, 'lan-link.txt')
     await (await import('node:fs/promises')).writeFile(file, '# owner: profile web (pid 999999)\nhttp://127.0.0.1:1/?token=other\n')
     const ctx = fakeContext({ webServer: { port: 0 } })
-    apply(ctx, { intervalMs: 20 })
+    apply(ctx, { writeFile: true, intervalMs: 20 })
     ctx.dispose()
     await new Promise((resolve) => setTimeout(resolve, 100))
     assert.ok((await waitForFile(file, 100)) !== undefined, 'another process\'s file is not deleted')
@@ -374,7 +375,7 @@ test('takes its token from the entry-url event when the connection service has n
     }
     const ctx = fakeContext({ webServer: { port: 19387 }, emit })
     try {
-      apply(ctx, { intervalMs: 20 })
+      apply(ctx, { writeFile: true, intervalMs: 20 })
       const text = await waitForFile(file)
       assert.ok(text !== undefined, 'the publisher still works without the legacy accessor')
       assert.match(text, /http:\/\/127\.0\.0\.1:19387\/\?token=entry-token/)
@@ -396,7 +397,7 @@ test('uses a token captured from a passive entry-url listener', async () => {
     }
     const ctx = fakeContext({ webServer: { port: 19387 }, on })
     try {
-      apply(ctx, { intervalMs: 20 })
+      apply(ctx, { writeFile: true, intervalMs: 20 })
       assert.equal(await waitForFile(file, 150), undefined, 'nothing to publish before a token exists')
       for (const listener of listeners) {
         listener('http://127.0.0.1:19387/', [{ label: 'dsh web', url: 'http://127.0.0.1:19387/?token=captured' }])
@@ -422,10 +423,29 @@ test('calls the connection accessor with its receiver', async () => {
     }
     const ctx = fakeContext({ webServer: { port: 19387 }, connection })
     try {
-      apply(ctx, { intervalMs: 20 })
+      apply(ctx, { writeFile: true, intervalMs: 20 })
       const text = await waitForFile(file)
       assert.ok(text !== undefined, 'the publisher still gets a link')
       assert.match(text, /\?token=receiver-token/)
+    } finally {
+      ctx.dispose()
+    }
+  })
+})
+test('writes nothing by default, while still publishing the shell entry point', async () => {
+  await withHarnessHome(async (home) => {
+    const registered = []
+    const ctx = fakeContext({
+      webServer: { port: 19387 },
+      connection: workingConnection,
+      shellEnv: { register: (entry) => registered.push(entry) }
+    })
+    try {
+      apply(ctx, { intervalMs: 20 })
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      assert.equal(await waitForFile(join(home, 'lan-link.txt'), 50), undefined, 'the file is opt-in')
+      assert.equal(registered.length, 1, 'DSH_LAN_LINK is still published')
+      assert.match(registered[0].resolve().DSH_LAN_LINK, /\?token=fake-token$/)
     } finally {
       ctx.dispose()
     }

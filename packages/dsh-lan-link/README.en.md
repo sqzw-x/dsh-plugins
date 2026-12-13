@@ -46,7 +46,8 @@ Nothing else is touched: every other response streams through byte-for-byte, com
 - id: lan-link
   name: 'dsh-lan-link'
   config:
-    fileName: 'lan-link.txt'
+    writeFile: false           # off by default: the settings page shows the links
+    fileName: 'lan-link.txt'   # used only when writeFile is on
     intervalMs: 1000
     gateway:
       enabled: true
@@ -75,7 +76,9 @@ The page needs only two optional services, `webServer` and `configEditor`: a pro
 
 ## Output
 
-`~/.dsh/profiles/<profile>/lan-link.txt` (mode 0600; the old `<harness home>/lan-link.txt` is no longer written):
+Nothing is written to disk by default: the links live on the LAN settings page (copyable, tokens masked until revealed), and the shell gets `DSH_LAN_LINK` without any file involved.
+
+Turn on `writeFile` when a script or another tool needs to read them; only then is `~/.dsh/profiles/<profile>/lan-link.txt` (mode 0600) written:
 
 ```
 # dsh-lan-link — authenticated LAN access for this harness process.
@@ -97,7 +100,7 @@ http://192.168.0.2:19387/?token=…
 
 The file is rewritten once per harness start, and again whenever the port, the address set or the gateway state changes. `DSH_LAN_LINK` prefers the gateway link.
 
-The file belongs to **the profile that wrote it**: a relative `fileName` resolves under the profile directory, an absolute one is used as given; the `# owner:` line names the profile and pid. Unloading the plugin row (saving settings, disabling, reloading) deletes its own revision; a process that is killed outright leaves the file behind, and the pid in `# owner:` then names a process that no longer exists — check it with `ps -p <pid>` before trusting the links. Separate profiles listen on separate ports and never overwrite each other.
+With `writeFile` on, the file belongs to **the profile that wrote it**: a relative `fileName` resolves under the profile directory, an absolute one is used as given; the `# owner:` line names the profile and pid. Unloading the plugin row (saving settings, disabling, reloading) deletes its own revision; a process that is killed outright leaves the file behind, and the pid in `# owner:` then names a process that no longer exists — check it with `ps -p <pid>` before trusting the links. Separate profiles listen on separate ports and never overwrite each other.
 
 ## Install
 
@@ -137,7 +140,8 @@ Disable with `- id: lan-link` + `disabled: true` (the gateway goes with it); to 
 ## Verify
 
 ```sh
-cat ~/.dsh/profiles/web/lan-link.txt
+# open the LAN page in the left column: status, links to copy, tokens masked
+cat ~/.dsh/profiles/web/lan-link.txt                              # exists only with writeFile: true
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.0.2:3081/     # expect 200, no token
 # in a new shell after a restart:
 # echo "$DSH_LAN_LINK"
@@ -146,7 +150,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://192.168.0.2:3081/     # expect 2
 End-to-end smoke against a live harness (the process must be running):
 
 ```sh
-node scripts/live-smoke.ts                    # reads the token from the newest lan-link.txt (home or any profile)
+node scripts/live-smoke.ts                    # token from --token, DSH_LAN_LINK, or the newest lan-link.txt
 node scripts/live-smoke.ts --port 3081 --host 192.168.0.2
 ```
 

@@ -86,6 +86,7 @@ test('GET /state answers the page with the effective configuration', async () =>
       const config = body.config as { gateway: { listenPort: number; allowCidrs: string[] } }
       assert.equal(config.gateway.listenPort, 3081, 'defaults are filled in for the form')
       assert.deepEqual(config.gateway.allowCidrs, [])
+      assert.equal((body.config as { writeFile: boolean }).writeFile, false, 'the file is off by default')
       assert.equal(body.editable, false, 'no config editor means the form is read-only')
       assert.equal(body.readOnlyReason, 'no-editor')
     } finally {
@@ -146,6 +147,7 @@ test('POST /config answers first, then merges the patch into the row', async () 
     })
     try {
       const result = await host.config({
+        writeFile: true,
         gateway: { listenPort: 3090, allowCidrs: '192.168.0.0/24\n192.168.1.0/24', allowLoopback: true }
       })
       assert.equal(result.status, 202, 'the answer is sent before the row reloads')
@@ -156,6 +158,7 @@ test('POST /config answers first, then merges the patch into the row', async () 
       assert.equal(next.gateway.listenPort, 3090)
       assert.deepEqual(next.gateway.allowCidrs, ['192.168.0.0/24', '192.168.1.0/24'], 'a textarea body is split')
       assert.equal(next.gateway.enabled, true, 'untouched fields stay as they were')
+      assert.equal((next as { writeFile?: boolean }).writeFile, true, 'the file switch is written as a top-level field')
     } finally {
       host.dispose()
     }

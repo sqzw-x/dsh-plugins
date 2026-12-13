@@ -46,7 +46,8 @@ dsh web: http://127.0.0.1:19387/?token=…     (LAN: http://192.168.0.2:19387/?t
 - id: lan-link
   name: 'dsh-lan-link'
   config:
-    fileName: 'lan-link.txt'
+    writeFile: false            # 默认不落盘：链接在设置页上就能复制
+    fileName: 'lan-link.txt'    # 打开 writeFile 后写在 profile 目录下
     intervalMs: 1000
     gateway:
       enabled: true
@@ -75,7 +76,9 @@ Web 版多了一页「局域网」侧栏页（`dsh web` 与桌面版都有）：
 
 ## 产出
 
-`~/.dsh/profiles/<profile>/lan-link.txt`（权限 0600；旧布局里的 `<harness home>/lan-link.txt` 不再写入）：
+默认**不写文件**：链接都在设置页的「局域网」页里，可复制、可打码显示 token；shell 里用 `DSH_LAN_LINK`（注册在 shell 环境，不依赖文件）。
+
+需要给脚本或外部工具读时，把 `writeFile` 打开，才会写 `~/.dsh/profiles/<profile>/lan-link.txt`（权限 0600）：
 
 ```
 # dsh-lan-link — authenticated LAN access for this harness process.
@@ -97,7 +100,7 @@ http://192.168.0.2:19387/?token=…
 
 每次 harness 启动覆盖一次；端口、网卡地址或网关状态变化时会重写。`DSH_LAN_LINK` 优先给网关链接。
 
-文件属于**写它的那个 profile**：相对 `fileName` 落在 profile 目录下，绝对路径照用；`# owner:` 行写明 profile 与 pid。插件行卸载时（保存设置、停用、重载都会触发）会删掉自己写的那份；进程被强杀或 `kill` 掉时文件会留下，那时 `# owner:` 里的 pid 就是一个已经不存在的进程 —— 先 `ps -p <pid>` 再信它。多个 profile 各自监听各自的端口，互不覆盖。
+打开 `writeFile` 后，文件属于**写它的那个 profile**：相对 `fileName` 落在 profile 目录下，绝对路径照用；`# owner:` 行写明 profile 与 pid。插件行卸载时（保存设置、停用、重载都会触发）会删掉自己写的那份；进程被强杀或 `kill` 掉时文件会留下，那时 `# owner:` 里的 pid 就是一个已经不存在的进程 —— 先 `ps -p <pid>` 再信它。多个 profile 各自监听各自的端口，互不覆盖。
 
 ## 安装
 
@@ -135,7 +138,8 @@ dsh plugin --profile <profile> add "github:sqzw-x/dsh-plugins#path:packages/dsh-
 ## 验证
 
 ```sh
-cat ~/.dsh/profiles/web/lan-link.txt
+# 打开侧栏「局域网」页：状态、链接（复制）、token 打码显示
+cat ~/.dsh/profiles/web/lan-link.txt                              # 只在 writeFile: true 时存在
 curl -s -o /dev/null -w '%{http_code}\n' http://192.168.0.2:3081/     # 期望 200，无需 token
 # 重启后在新会话里：
 # echo "$DSH_LAN_LINK"
@@ -144,7 +148,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://192.168.0.2:3081/     # 期望 2
 带真实 harness 的端到端冒烟（当前进程必须正在运行）：
 
 ```sh
-node scripts/live-smoke.ts                    # 读最新的 lan-link.txt（home 或任一 profile）里的 token
+node scripts/live-smoke.ts                    # token 来源：--token / DSH_LAN_LINK / 最新的 lan-link.txt
 node scripts/live-smoke.ts --port 3081 --host 192.168.0.2
 ```
 
