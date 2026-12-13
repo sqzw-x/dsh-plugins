@@ -212,6 +212,25 @@ interface SystemPromptContext {
 }
 
 /**
+ * Minimal `sessionProjections` service for tests that mount the prompt registry.
+ *
+ * DSH 0.3.0 made the prompt registry inject `sessionProjections` and register
+ * its section admissions there. The assemblies these tests build carry no
+ * Session, so no projection state is ever read — the registered handle only has
+ * to exist, and the registry will not activate without the service.
+ */
+export class FakePromptProjections extends Service {
+  constructor(ctx: Context) {
+    super(ctx, 'sessionProjections')
+  }
+
+  /** The admissions handle the registry keeps for the lifetime of its fiber. */
+  register(): { dispose(): Promise<void>; stateOf(): undefined; readerFor(): undefined } {
+    return { dispose: async () => undefined, stateOf: () => undefined, readerFor: () => undefined }
+  }
+}
+
+/**
  * Mount the real prompt registry, for tests that need actual assembly.
  *
  * The registry package is imported lazily so plugins that never touch the prompt
@@ -227,6 +246,8 @@ export async function mountPromptRegistry(
 ): Promise<{ renderPrompt: (...args: never[]) => unknown; assemble: (options: unknown) => unknown }> {
   const { default: SystemPrompt, renderPrompt } = await import('@deepseek-ai/dsh-system-prompt')
   const target = ctx as unknown as SystemPromptContext
+  // 0.3.0's registry waits for this service before it activates.
+  new FakePromptProjections(ctx)
   target.plugin(SystemPrompt, { includeRuntimeContext: false, ...config })
   await tick()
   return {

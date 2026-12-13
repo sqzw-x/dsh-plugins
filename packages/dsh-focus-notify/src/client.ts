@@ -85,9 +85,55 @@ function isObservable(value: unknown): value is Observable<unknown> {
 }
 
 /**
+ * The name the status table is published under from DSH 0.2.3 on.
+ *
+ * Up to 0.2.2 `sessionStatus` was a field of the `uiSession` service. DSH 0.2.3
+ * moved it into `@deepseek-ai/dsh-client-ui-session-status`, behind the separate
+ * `uiSession.sessionStatus` service — and a service reaches its consumer as a
+ * cordis *traceable* proxy, which rewrites a read of `uiSession.<prop>` into a
+ * lookup of the context property `'uiSession.<prop>'`. A fiber that did not
+ * declare that lookup in `inject` therefore throws
+ * `cannot get property "uiSession.sessionStatus" without inject` just by reading
+ * `uiSession.sessionStatus` — which is exactly what the field read below was.
+ *
+ * `inject` has no optional form, so declaring the new name would strand this
+ * plugin on every 0.2.2 host, and the plugin still supports that line. Reading
+ * the service by its own name is the unchecked path cordis keeps for optional
+ * consumers, and answers with the same table on 0.2.3+. The bundle edge in
+ * `dsh.client.inject` makes the package that provides it part of the graph.
+ */
+const STATUS_SERVICE = 'uiSession.sessionStatus'
+
+/**
+ * Resolve the status table on either host line.
+ *
+ * Both reads are guarded: the field read throws on 0.2.3+ (see
+ * {@link STATUS_SERVICE}), and no read is meaningful before the provider is
+ * active. The engine's only input is this table, so an unresolved lookup is
+ * retried rather than treated as a permanent absence.
+ */
+function resolveStatus(ctx: { get(name: string): unknown }): Observable<unknown> | undefined {
+  try {
+    const service = ctx.get(STATUS_SERVICE)
+    if (isObservable(service)) return service
+  } catch { /* a host without the split falls through to the field */ }
+  try {
+    const uiSession = ctx.get('uiSession') as { sessionStatus?: unknown } | null
+    const legacy = uiSession?.sessionStatus
+    if (isObservable(legacy)) return legacy
+  } catch { /* 0.2.3+ throws on this read; the service above is the table */ }
+  return undefined
+}
+
+/**
  * Services the plugin must wait for before it applies.
  *
- * Only `uiSession` is required, because it carries the store the engine watches.
+ * Only `uiSession` is required: every supported host installs it, and waiting
+ * for it costs nothing — the status table and the session list are polled until
+ * they answer. The status table moved out of it in 0.2.3; its new name is read
+ * without an `inject` edge (see `STATUS_SERVICE`), which is what lets one build
+ * serve both lines.
+ *
  * `uiWorkspace` — the navigation owner a notification click needs — is
  * deliberately *not* listed: this half is supposed to keep working on a host
  * that lacks it (an older shell, a bare page), and `ctx.get()` reads a service
@@ -153,12 +199,22 @@ function start(ctx: { get(name: string): unknown }): () => void {
     return { source: 'none' }
   }
 
+  /**
+   * The status table, resolved once and then reused.
+   *
+   * Only a successful lookup is cached: while the provider is still activating
+   * the retry loop must be able to find it. Caching matters on 0.2.3+, where the
+   * fallback field read throws — without it every retry tick would build and
+   * discard an exception for the lifetime of the page.
+   */
+  let statusTable: Observable<unknown> | undefined
+  const statusSource = (): Observable<unknown> | undefined => (statusTable ??= resolveStatus(ctx))
+
   const services = (): HostServices => {
-    const uiSession = ctx.get('uiSession') as { sessionStatus?: unknown } | null
     const sessions = ctx.get('sessions') as { list?: unknown } | null
     const locale = ctx.get('locale') as HostServices['locale'] | null
     return {
-      sessionStatus: uiSession?.sessionStatus as Observable<unknown> | undefined,
+      sessionStatus: statusSource(),
       sessionList: sessions?.list as Observable<unknown> | undefined,
       locale: locale ?? undefined,
       openSession: resolveNavigation().open

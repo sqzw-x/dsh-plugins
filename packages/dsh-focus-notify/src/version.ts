@@ -4,4 +4,4 @@
  * `test/manifest.test.ts` asserts it matches package.json, so a release cannot
  * drift from what the page reports.
  */
-export const VERSION = '0.3.1'
+export const VERSION = '0.3.3'

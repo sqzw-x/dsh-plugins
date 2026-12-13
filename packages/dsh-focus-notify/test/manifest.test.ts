@@ -18,10 +18,12 @@ test('包名、版本与运行时报告的版本一致', () => {
   assert.equal(version, pkg.version, 'src/version.ts 要与 package.json 同步（release 检查）')
 })
 
-test('兼容声明：engines.dsh 覆盖已实测的 0.2.0-rc.2 与 0.2.1-rc.2', () => {
+test('兼容声明：engines.dsh 覆盖已实测的 0.2.x 与 0.3.0', () => {
   assert.equal(typeof pkg.engines?.dsh, 'string')
   assert.match(pkg.engines.dsh, />=0\.2\.0-rc\.2/)
   assert.match(pkg.engines.dsh, />=0\.2\.1-rc\.2/)
+  assert.match(pkg.engines.dsh, /<0\.4\.0-0/, '0.3.x 要落在范围内')
+  assert.equal(pkg.dsh.compatibility.dshReleases['0.3.0-alpha.1'], 'compatible')
 })
 
 test('bundle 补丁存在，且插入的就是本插件的条目', () => {
@@ -35,13 +37,17 @@ test('bundle 补丁存在，且插入的就是本插件的条目', () => {
 test('客户端声明：web 平台、声明注入的宿主包、入口指向构建产物', () => {
   assert.equal(pkg.dsh?.client?.platform, 'web')
   assert.ok(Array.isArray(pkg.dsh?.client?.inject) && pkg.dsh.client.inject.length > 0)
-  // 一条边一个用途：ui-session 提供被观察的 sessionStatus，ui-workspace 提供点击
-  // 通知时要用的 `uiWorkspace.openSession`。两条都只是模块装载/预取元数据，不参与
+  // 一条边一个用途：ui-session 提供会话面，ui-session-status 提供被观察的
+  // `uiSession.sessionStatus` 状态表（0.2.3 起独立成包），ui-workspace 提供点击
+  // 通知时要用的 `uiWorkspace.openSession`。这些只是模块装载/预取元数据，不参与
   // apply 排序（见 dsh-client-modules 的 graph row），因此这里只钉住"别被删掉"。
-  assert.ok(
-    pkg.dsh.client.inject.some((name) => name.includes('ui-workspace')),
-    'dsh.client.inject 要带上 ui-workspace：导航服务由它提供'
-  )
+  for (const name of [
+    '@deepseek-ai/dsh-client-ui-session',
+    '@deepseek-ai/dsh-client-ui-session-status',
+    '@deepseek-ai/dsh-client-ui-workspace'
+  ]) {
+    assert.ok(pkg.dsh.client.inject.includes(name), `dsh.client.inject 要带上 ${name}`)
+  }
   assert.equal(pkg.exports['./client'], './lib/client.js')
 })
 

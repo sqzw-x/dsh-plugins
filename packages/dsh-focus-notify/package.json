@@ -49,7 +49,7 @@
   ],
   "engines": {
     "node": ">=22.18",
-    "dsh": ">=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.2 <0.3.0-0"
+    "dsh": ">=0.2.0-rc.2 <0.2.1-0 || >=0.2.1-rc.2 <0.4.0-0"
   },
   "scripts": {
     "build": "node scripts/sync-version.ts && tsdown",
@@ -81,6 +81,7 @@
       "platform": "web",
       "inject": [
         "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-client-ui-session-status",
         "@deepseek-ai/dsh-client-ui-workspace"
       ]
     },
@@ -88,12 +89,14 @@
       "dshReleases": {
         "0.2.0-rc.2": "compatible",
         "0.2.1-rc.2": "compatible",
-        "0.2.2-rc.1": "compatible"
+        "0.2.2-rc.1": "compatible",
+        "0.2.3-alpha.4": "compatible",
+        "0.3.0-alpha.1": "compatible"
       }
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.0.4 || ~4.1.0"
+    "@deepseek-ai/cordis": "~4.0.4 || ~4.1.0 || ~4.2.0"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
@@ -104,6 +107,7 @@
     "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/dsh-api-session-controller": "catalog:",
     "@deepseek-ai/dsh-client-ui-session": "catalog:",
+    "@deepseek-ai/dsh-client-ui-session-status": "catalog:",
     "@deepseek-ai/dsh-client-ui-workspace": "catalog:",
     "@deepseek-ai/dsh-session": "catalog:",
     "@types/node": "catalog:",
