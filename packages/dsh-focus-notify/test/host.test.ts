@@ -25,6 +25,22 @@ class UiSessionService extends Service {
   }
 }
 
+/** The 0.2.3+ split: `ui-session` carries no table; a sibling row provides it. */
+class SplitUiSessionService extends Service {
+  constructor(ctx) {
+    super(ctx, 'uiSession')
+  }
+}
+
+/** Stand-in for `@deepseek-ai/dsh-client-ui-session-status`, the 0.2.3+ provider. */
+class UiSessionStatusService extends Service {
+  constructor(ctx, statusStore) {
+    super(ctx, 'uiSession.sessionStatus')
+    this.getSnapshot = () => statusStore.getSnapshot()
+    this.subscribe = (listener) => statusStore.subscribe(listener)
+  }
+}
+
 /** Stand-in for `dsh-api-session-controller`: the shipped face has no `open()`. */
 class SessionsService extends Service {
   constructor(ctx, listStore) {
@@ -101,5 +117,79 @@ test('真实 cordis 宿主：__dshFocusNotify.open() 走同一条路', async () 
   assert.equal(host.api.open('s-other'), 'opened')
   assert.equal(host.api.open('s-current'), 'opened')
   assert.deepEqual(opened, ['s-other', 's-current'])
+  host.dispose()
+})
+
+/**
+ * A real context whose services are each their own plugin row, like the Web
+ * composition. Root-level services are ancestors of the plugin fiber, so the
+ * plugin may read them without an `inject` edge; the 0.2.3 break only shows up
+ * when the status table is a *sibling* row, which is how the Harness page
+ * composes `ui-session` and `ui-session-status`.
+ */
+async function fiberHost({ splitStatus }) {
+  const root = new Context()
+  const opened = []
+  const host = createHost({
+    focused: false,
+    context: root,
+    setup(ctx, { statusStore, listStore }) {
+      ctx.plugin({
+        name: 'ui-session',
+        apply: (fiber) => {
+          if (splitStatus) new SplitUiSessionService(fiber)
+          else new UiSessionService(fiber, statusStore)
+        }
+      })
+      if (splitStatus) {
+        ctx.plugin({
+          name: 'ui-session-status',
+          apply: (fiber) => {
+            new UiSessionStatusService(fiber, statusStore)
+          }
+        })
+      }
+      ctx.plugin({
+        name: 'sessions',
+        apply: (fiber) => {
+          new SessionsService(fiber, listStore)
+        }
+      })
+      ctx.plugin({
+        name: 'ui-workspace',
+        apply: (fiber) => {
+          new UiWorkspaceService(fiber, opened)
+        }
+      })
+    }
+  })
+  await host.ready
+  // The provider row may still be activating when the plugin's first bind runs.
+  // Production relies on the plugin's own rebind interval; the test drives it.
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    for (const { fn } of host.intervalHandlers) fn()
+    if (host.api.debug().bound.sessionStatus) break
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+  host.publishList({ 's-current': currentRow('当前这个对话'), 's-other': row('别的对话') })
+  host.publishStatus({ 's-current': { running: false }, 's-other': { running: false } })
+  return { opened, host }
+}
+
+test('0.2.3+ 真实 cordis 宿主：状态表由兄弟行提供，插件照常绑定', async () => {
+  const { host } = await fiberHost({ splitStatus: true })
+  assert.equal(host.api.debug().bound.sessionStatus, true, '独立服务被解析到')
+  assert.equal(host.api.debug().bound.sessionList, true)
+
+  host.publishStatus({ 's-other': { running: true, pendingInteraction: wait('approval:fiber-split') } })
+  assert.ok(host.last(), '别的会话的等待应该弹出来')
+  host.dispose()
+})
+
+test('0.2.2 真实 cordis 宿主：状态表还在 uiSession 的字段上，插件照常绑定', async () => {
+  const { host } = await fiberHost({ splitStatus: false })
+  assert.equal(host.api.debug().bound.sessionStatus, true, '字段回退绑上了')
+  host.publishStatus({ 's-other': { running: true, pendingInteraction: wait('approval:fiber-legacy') } })
+  assert.ok(host.last())
   host.dispose()
 })

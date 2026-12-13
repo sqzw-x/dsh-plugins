@@ -109,8 +109,21 @@ export function createHost(options = {}) {
   // Which navigation service the host publishes: the shipped `uiWorkspace` by
   // default, the legacy `sessions.open` on request, neither, or a failing one.
   const navigation = options.navigation ?? 'uiWorkspace'
+  // Which host line publishes the status table. DSH 0.2.3 moved it out of the
+  // `uiSession` service into a separate `uiSession.sessionStatus` service; the
+  // pre-0.2.3 shape kept it as a field. The split shape also reproduces the trap
+  // the move introduced: cordis hands a service out as a traceable proxy that
+  // rewrites `uiSession.<prop>` into a context lookup, so reading the old field
+  // from a fiber without that `inject` edge throws instead of answering.
+  const statusShape = options.statusShape ?? 'split'
+  const throwOnStatusField = Object.defineProperty({}, 'sessionStatus', {
+    get() {
+      throw new Error('cannot get property "uiSession.sessionStatus" without inject')
+    }
+  })
   const services = {
-    uiSession: { sessionStatus: statusStore },
+    uiSession: statusShape === 'legacy' ? { sessionStatus: statusStore } : throwOnStatusField,
+    ...(statusShape === 'legacy' ? {} : { 'uiSession.sessionStatus': statusStore }),
     // The shipped `ISessions` face has no `open()`; that is why the plugin has
     // to fall through to `uiWorkspace.openSession` in the first place.
     sessions: navigation === 'sessions' ? new FakeSessions(listStore, opened) : { list: listStore },

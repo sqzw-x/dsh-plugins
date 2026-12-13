@@ -6,6 +6,7 @@ import { join } from 'node:path'
 
 import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
+import { FakePromptProjections } from 'dsh-plugin-toolkit/test'
 
 import {
   PromptStore,
@@ -19,6 +20,19 @@ import {
 /** Let a cordis plugin's init settle (plugin mounting is synchronous, effects are not). */
 function tick() {
   return new Promise((resolve) => setTimeout(resolve, 30))
+}
+
+/**
+ * Mount the real prompt registry plus the service it injects.
+ *
+ * DSH 0.3.0's registry waits for `sessionProjections` before it activates; the
+ * assemblies here never carry a Session, so the toolkit's in-memory double is
+ * enough (see `FakePromptProjections`).
+ */
+async function mountPrompt(ctx, config = {}) {
+  new FakePromptProjections(ctx)
+  ctx.plugin(SystemPrompt, { includeRuntimeContext: false, ...config })
+  await tick()
 }
 
 /** One section document used across the cases. */
@@ -45,8 +59,7 @@ async function withHost(t, sections) {
   t.after(() => rmSync(dir, { recursive: true, force: true }))
 
   const ctx = new Context()
-  ctx.plugin(SystemPrompt, { personaPrefix: 'PERSONA', includeRuntimeContext: false })
-  await tick()
+  await mountPrompt(ctx, { personaPrefix: 'PERSONA' })
 
   const seed = { version: 1, enabled: true, sections }
   writeFileSync(file, JSON.stringify(seed), 'utf8')
@@ -138,8 +151,7 @@ test('SectionRegistrar.sync follows structural changes in the store', async (t) 
   writeFileSync(file, JSON.stringify(emptyState()), 'utf8')
 
   const ctx = new Context()
-  ctx.plugin(SystemPrompt, { personaPrefix: 'PERSONA', includeRuntimeContext: false })
-  await tick()
+  await mountPrompt(ctx, { personaPrefix: 'PERSONA' })
 
   const store = new PromptStore({ path: file, logger: ctx.logger })
   const registrar = new SectionRegistrar(ctx, store, ctx.logger)
@@ -198,8 +210,7 @@ test('a scope-less preview substitutes per-agent variables instead of failing', 
   const ctx = new Context()
   // The deployment persona references {{model}}, which only the agent loop
   // registers — exactly the scope-less situation the preview has to survive.
-  ctx.plugin(SystemPrompt, { personaPrefix: 'powered by {{model}}', includeRuntimeContext: false })
-  await tick()
+  await mountPrompt(ctx, { personaPrefix: 'powered by {{model}}' })
 
   const store = new PromptStore({ path: file, logger: ctx.logger })
   const registrar = new SectionRegistrar(ctx, store, ctx.logger)

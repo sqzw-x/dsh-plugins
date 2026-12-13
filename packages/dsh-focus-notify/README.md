@@ -103,7 +103,7 @@ __dshFocusNotify.open('session-id')            // 按 id 切会话（缺省切�
 - 通知的展示样式由系统决定（macOS：系统设置 → 通知 → DeepSeek Harness）。
 - 权限被拒绝时不发通知，`__dshFocusNotify.debug().permission` 会显示 `denied`。
 - **完成判定用 `running` 边沿，不用 SDK 的 `completionUnread`**：后者是侧栏的未读圆点，上游在主视图持有该会话时、以及 `running` 一旦为真时就清掉它 —— 拿它当"回复完成"的信号会让后台会话的完成提醒静默消失。代价是"客户端还没看到 `running === true` 就完成的回复"不提醒（例如回复恰好横跨一次页面重载）。
-- 兼容性：已在 **DSH 0.2.2-rc.1**（Node ≥24.9）实测。`package.json` 的 `dsh.compatibility.dshReleases` 是给插件市场和目录看的**信息性声明**；DSH 的运行时装机闸门看 `engines.dsh`（本包已声明），存在时不再检查 `peerDependencies`。
+- 兼容性：已在 **DSH 0.2.2-rc.1 与 0.3.0-alpha.1**（Node ≥24.9）实测。0.2.3 起状态表从 `uiSession` 搬成了独立的 `uiSession.sessionStatus` 服务，两种形态都在测试里覆盖：插件按服务名解析，不需要新增 `inject` 边。`package.json` 的 `dsh.compatibility.dshReleases` 是给插件市场和目录看的**信息性声明**；DSH 的运行时装机闸门看 `engines.dsh`（本包已声明），存在时不再检查 `peerDependencies`。
 
 ## 开发
 

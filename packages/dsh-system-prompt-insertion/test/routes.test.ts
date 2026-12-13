@@ -7,6 +7,7 @@ import { join } from 'node:path'
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { FakePromptProjections } from 'dsh-plugin-toolkit/test'
 
 import {
   PromptStore,
@@ -84,6 +85,8 @@ async function withRoutes(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }))
 
   const ctx = new Context()
+  // The 0.3.0 prompt registry injects `sessionProjections`; no Session is assembled here.
+  new FakePromptProjections(ctx)
   ctx.plugin(SystemPrompt, { personaPrefix: 'PERSONA', includeRuntimeContext: false })
   ctx.plugin(FakeWebServer)
   await tick()
