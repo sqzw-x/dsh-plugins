@@ -181,6 +181,10 @@ dsh plugin --profile <profile> add "github:sqzw-x/dsh-plugins#path:packages/dsh-
 The bundle contains two patch rows: it disables the profile-level `compaction-basic` and
 mounts this package.
 
+**Supported DSH versions:** 0.2.x from 0.2.1-rc.2 and the whole 0.3.x line — verified on
+0.2.3-alpha.4, 0.3.0-alpha.1 and 0.3.0-rc.1. The gate is `engines.dsh`, which DSH reads to decide
+whether to refuse the install.
+
 **Since DSH 0.2.3 the compaction backend lives in the Agent preset** (the `compaction` group of
 `presets/*.patch.yml`, with `isolate: { compaction: true }`). That group is a realm private to
 the preset: a profile or bundle patch can neither change nor see it. This package therefore does
