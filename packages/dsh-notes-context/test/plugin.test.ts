@@ -12,7 +12,9 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import { SessionId, SessionStore, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionSeq, buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { SessionStore } from '@deepseek-ai/dsh-session-store'
 
 import { updateVolatile } from '@deepseek-ai/cosmokit'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
@@ -38,11 +40,56 @@ import {
 	writeNotebook,
 } from '../lib/index.js'
 
+/**
+ * A minimal `sessionData` stand-in for array-backed Session data.
+ *
+ * The store binds the data to the service that created it; this package's tests
+ * never touch Session state registrations, so the two reads are all it needs.
+ */
+const sessionDataStub = { getState: () => undefined, getStates: () => ({}) }
+
+/**
+ * One entered, announced Session in `store`, built the DSH 0.3.0 way.
+ *
+ * DSH 0.3.0 removed `SessionStore.create()`: a Session is constructed from
+ * writable `SessionData` (`prepare`), then entered and announced. The data is
+ * array-backed and in-memory, which is all these tests need.
+ *
+ * @param store - the store that will own the Session.
+ * @param id - the Session id.
+ * @returns the live Session.
+ */
+function sessionIn(store, id) {
+	const sessionId = SessionId(id)
+	const log = checkSessionLog(sessionId, buildSessionHeader(sessionId), [], 0, 'create')
+	const data = new ArraySessionData(log, sessionDataStub)
+	const session = store.prepare(data, { mode: 'create' })
+	store.enter(session)
+	store.announce(session)
+	return session
+}
+
 /** A fresh store + session per test, so no test can observe another's state. */
 function newSession(id) {
 	const ctx = new Context()
 	const store = new SessionStore(ctx)
-	return store.create(SessionId(id))
+	return sessionIn(store, id)
+}
+
+/**
+ * Append one event and return it.
+ *
+ * DSH 0.3.0 appends a list of `[type, data, ...opts]` tuples and returns the
+ * committed events; the previous positional form is gone. Trailing `undefined`
+ * options are dropped so an omitted surface intent stays omitted.
+ *
+ * @param session - the session to append to.
+ * @param input - the positional event input.
+ * @returns the committed event.
+ */
+function appendOne(session, ...input) {
+	while (input.length > 0 && input[input.length - 1] === undefined) input.pop()
+	return session.append([input])[0]
 }
 
 /** The plugin's own defaults, read from the real schema. */
@@ -173,7 +220,7 @@ test('a session that logs its own tool/call first still starts at revision 1', (
 	// session always has a tool/call for the write currently being served. That
 	// call must not be counted as a prior revision.
 	const session = newSession('rev-call-1')
-	session.append('tool/call', {
+	appendOne(session, 'tool/call', {
 		callId: 'call-1',
 		name: 'context_notes',
 		arguments: JSON.stringify({ text: 'FIRST' }),
@@ -184,14 +231,14 @@ test('a session that logs its own tool/call first still starts at revision 1', (
 test('revisions stay exactly sequential when every call is logged first', () => {
 	const session = newSession('rev-seq')
 	for (let n = 1; n <= 3; n += 1) {
-		session.append('tool/call', {
+		appendOne(session, 'tool/call', {
 			callId: `call-${n}`,
 			name: 'context_notes',
 			arguments: JSON.stringify({ text: `v${n}` }),
 		})
 		const written = writeNotebook(session, `v${n}`, writeOptions())
 		assert.equal(written.revision, n, `write ${n} should allocate revision ${n}`)
-		session.append('tool/result', {
+		appendOne(session, 'tool/result', {
 			callId: `call-${n}`,
 			name: 'context_notes',
 			message: {
@@ -212,12 +259,12 @@ test('a refused write is not recovered from its tool/call argument', () => {
 	// result. Recovery must pair them, or a notebook the plugin already refused
 	// comes back as current after a restart.
 	const session = newSession('reject-1')
-	session.append('tool/call', {
+	appendOne(session, 'tool/call', {
 		callId: 'call-rej',
 		name: 'context_notes',
 		arguments: JSON.stringify({ text: 'TOO BIG' }),
 	})
-	session.append('tool/result', {
+	appendOne(session, 'tool/result', {
 		message: {
 			id: 'r-1',
 			role: 'tool',
@@ -234,12 +281,12 @@ test('an accepted write is still recovered from its tool/call argument', () => {
 	// The guard above must not swallow ordinary writes: a successful result carries
 	// a revision account, and the request supplies the text.
 	const session = newSession('accept-1')
-	session.append('tool/call', {
+	appendOne(session, 'tool/call', {
 		callId: 'call-ok',
 		name: 'context_notes',
 		arguments: JSON.stringify({ text: 'KEPT' }),
 	})
-	session.append('tool/result', {
+	appendOne(session, 'tool/result', {
 		message: {
 			id: 'r-2',
 			role: 'tool',
@@ -269,7 +316,7 @@ test('a notebook is recovered from the log after materializing', () => {
 	// at the next step boundary. The wrapper travels on the message, and the
 	// store must hand the inner text back — so reading after materializing must
 	// return the text that was written, not the wrapper.
-	session.append('user/message', written.message, { surfaceOp: 'append' })
+	appendOne(session, 'user/message', written.message, { surfaceOp: 'append' })
 
 	const state = latestNotebook(session)
 	assert.equal(state?.text, 'PERSISTED-NOTE')
@@ -282,7 +329,7 @@ test('a notebook is recovered from the log after materializing', () => {
 test('read-after-write is idempotent: the warning wrapper cannot accumulate', () => {
 	const session = newSession('idem-1')
 	const first = writeNotebook(session, 'STABLE', writeOptions())
-	session.append('user/message', first.message, { surfaceOp: 'append' })
+	appendOne(session, 'user/message', first.message, { surfaceOp: 'append' })
 
 	// A model that reads and writes back the same text must not grow the record.
 	const readBack = latestNotebook(session)
@@ -295,16 +342,16 @@ test('read-after-write is idempotent: the warning wrapper cannot accumulate', ()
 test('a shadowed notebook stays readable and reports itself as not visible', () => {
 	const session = newSession('shadow-1')
 	const first = writeNotebook(session, 'NOTEBOOK-V1', writeOptions())
-	const firstEvent = session.append('user/message', first.message, { surfaceOp: 'append' })
+	const firstEvent = appendOne(session, 'user/message', first.message, { surfaceOp: 'append' })
 	// A filler node we then roll over together with the notebook.
-	const filler = session.append('user/message', {
+	const filler = appendOne(session, 'user/message', {
 		id: firstEvent.data.id,
 		role: 'user',
 		content: [{ type: 'text', text: 'filler' }],
 		source: { kind: 'user' },
 	}, { surfaceOp: 'append' })
 
-	session.append('user/message', {
+	appendOne(session, 'user/message', {
 		id: filler.data.id,
 		role: 'user',
 		content: [{ type: 'text', text: 'rollover checkpoint' }],
@@ -368,7 +415,7 @@ test('a session refuses an unknown event type on reload (why the notebook is a u
 	// persistence read path refuses unknown types without an `ignorable` marker
 	// and the SDK exposes no writer for that marker.
 	const session = newSession('unknown-1')
-	const event = session.append('notes-context/notebook', { version: 1, text: 'x' })
+	const event = appendOne(session, 'notes-context/notebook', { version: 1, text: 'x' })
 	assert.equal(event.type, 'notes-context/notebook')
 	assert.equal(Object.hasOwn(event, 'ignorable'), false)
 	assert.equal(SessionSeq(0), 0)
@@ -533,8 +580,8 @@ function appendMessage(session, type, role, text) {
 	const content = [{ type: 'text', text }]
 	const message = { id: `m-${String(session.seq)}`, role, content, source: { kind: 'user' } }
 	const surface = { surfaceOp: 'append' }
-	if (type === 'user/message') return session.append(type, message, surface)
-	return session.append(type, { turn: 1, step: 1, message }, surface)
+	if (type === 'user/message') return appendOne(session, type, message, surface)
+	return appendOne(session, type, { turn: 1, step: 1, message }, surface)
 }
 
 /** A signal no test aborts. */
@@ -623,7 +670,7 @@ test('scope narrows a search to one kind of event', () => {
 test('the plugin own notebook messages are not user events', () => {
 	const session = newSession('search-6')
 	const written = writeNotebook(session, 'NOTEBODY is the marker', writeOptions())
-	session.append('user/message', written.message, { surfaceOp: 'append' })
+	appendOne(session, 'user/message', written.message, { surfaceOp: 'append' })
 	const cfg = notesConfig()
 
 	assert.equal(readHistory(session, { query: 'NOTEBODY', scope: 'user' }, cfg, liveSignal()).lines.length, 0)
@@ -693,8 +740,8 @@ test('a quoted revision account does not hide the notebook', () => {
 	// erase the notebook.
 	const session = newSession('search-12')
 	const written = writeNotebook(session, 'THE NOTEBOOK', writeOptions())
-	session.append('tool/call', { callId: 'notes-1', name: 'context_notes', arguments: JSON.stringify({ text: 'THE NOTEBOOK' }) })
-	session.append('tool/result', {
+	appendOne(session, 'tool/call', { callId: 'notes-1', name: 'context_notes', arguments: JSON.stringify({ text: 'THE NOTEBOOK' }) })
+	appendOne(session, 'tool/result', {
 		message: {
 			id: written.message.id,
 			role: 'tool',
@@ -705,8 +752,8 @@ test('a quoted revision account does not hide the notebook', () => {
 	}, { surfaceOp: 'append' })
 	assert.equal(latestNotebook(session)?.text, 'THE NOTEBOOK')
 
-	session.append('tool/call', { callId: 'history-1', name: 'context_history', arguments: '{}' })
-	session.append('tool/result', {
+	appendOne(session, 'tool/call', { callId: 'history-1', name: 'context_history', arguments: '{}' })
+	appendOne(session, 'tool/result', {
 		message: {
 			id: 'quoted-1',
 			role: 'tool',
@@ -845,6 +892,24 @@ test('the tool description and the reminder describe the same notebook', () => {
 // keep asking, the other would keep compacting, and nothing would error.
 
 /**
+ * Provide the projection registry the 0.3.0 base backend registers against.
+ *
+ * `BasicCompactionEngine` reads `ctx.sessionProjections` from its constructor,
+ * so a test that instantiates it directly must supply the service; a bare
+ * `Context` has none. The stub answers the one call the constructor and
+ * `summarize()` make.
+ *
+ * @param ctx - the context the backend is constructed on.
+ * @returns the same context.
+ */
+function withSessionProjections(ctx) {
+	if (ctx.get('sessionProjections') === undefined) {
+		ctx.provide('sessionProjections', { register: async () => ({ stateOf: () => null }) })
+	}
+	return ctx
+}
+
+/**
  * A real engine instance with the plugin config, mounted on a context that ALSO
  * hosts the session store.
  *
@@ -853,7 +918,7 @@ test('the tool description and the reminder describe the same notebook', () => {
  * dispatches only to listeners on the emitting context.
  */
 function newEngine(overrides = {}) {
-	const ctx = new Context()
+	const ctx = withSessionProjections(new Context())
 	const store = new SessionStore(ctx)
 	const engine = new NotesCompactionEngine(ctx, notesConfig(overrides))
 	return { ctx, engine, store }
@@ -919,12 +984,12 @@ test('a completed rollover clears the hold it was armed against', () => {
 	// off there is nothing to re-arm it, and it would postpone a rollover nobody
 	// asked to hold.
 	const { engine, store } = newEngine()
-	const session = store.create(SessionId('wired-5'))
+	const session = sessionIn(store, 'wired-5')
 	writeNotebook(session, 'STALE', writeOptions())
 	engine.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
 	assert.equal(engine.heldForTest(session, liveSignal()), true)
 
-	session.append('compaction/end', { compactionId: 'c1', owner: null })
+	appendOne(session, 'compaction/end', { compactionId: 'c1', owner: null })
 	assert.equal(engine.heldForTest(session, liveSignal()), false)
 })
 
@@ -1005,7 +1070,7 @@ test('an empty notebook still counts as a notebook', async () => {
 
 /** A context that hosts a session store plus one plain parent-class backend. */
 function newBaseBackend() {
-	const ctx = new Context()
+	const ctx = withSessionProjections(new Context())
 	const store = new SessionStore(ctx)
 	const backend = new BasicCompactionEngine(ctx, {})
 	return { ctx, store, backend }
@@ -1082,7 +1147,7 @@ test('the effective backend is the Agent’s preset one, or the profile one', ()
 	assert.equal(effectiveNotesBackend(ctx, { session: {} }, config), backend)
 
 	// With one, the Agent’s own backend wins — and is adopted on the way out.
-	const other = new Context()
+	const other = withSessionProjections(new Context())
 	new SessionStore(other)
 	const presetBackend = new BasicCompactionEngine(other, {})
 	installPresetLookup(ctx, (agent, name) => (name === 'compaction' ? presetBackend : undefined))
@@ -1093,7 +1158,7 @@ test('the effective backend is the Agent’s preset one, or the profile one', ()
 
 test('the profile engine stands down for an Agent that has its own backend', async () => {
 	const { ctx, engine } = newEngine()
-	const portal = new Context()
+	const portal = withSessionProjections(new Context())
 	new SessionStore(portal)
 	const presetBackend = new BasicCompactionEngine(portal, {})
 	installPresetLookup(ctx, () => presetBackend)
