@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0
+
+### Minor Changes
+
+- d3da709: Support DSH 0.3.0 (verified on 0.3.0-alpha.1 and 0.3.0-rc.1): `engines.dsh` becomes `>=0.2.1-rc.2 <0.4.0-0`, the optional `@deepseek-ai/cordis` peer also accepts 4.2.x, and both 0.3.0 releases join the compatibility map.
+
+  No production code change was required: the compaction service and its `summarize` hook, the preset's isolated `compaction` group, `agentPresets.serviceFor`, the token meter, the tools registry and the Session surface this package reads are unchanged in 0.3.0. That was checked by type-checking the sources against the 0.3.0 typings, by running the engine/preset probe on the 0.3.0 packages, and by a notebook round-trip on a real 0.3.0 Session.
+
+  The test harness moved with the baseline: Sessions are built through `SessionStore.prepare`/`enter`/`announce` over array-backed SessionData, appends use the `[type, data, opts]` tuple form, and the engine contexts supply a `sessionProjections` stub (the base backend's constructor now registers a projection). `@deepseek-ai/dsh-session-data` and `@deepseek-ai/dsh-session-store` join the catalog for that.
+
+### Patch Changes
+
+- f374e48: Restore the plugin on DSH 0.2.3: inherit the base backend's dependency set (0.2.3 added `sessionProjections`, which left the engine unmountable and the reminder disabled), and take over the compaction backend an Agent's preset now owns instead of only mounting a profile-level one. A preset-composed session gets the notebook summarizer for `/compact`, context-overflow recovery and pressure alike, and the profile engine stands down for that Agent so the two cannot race.
+
 ## 0.4.0
 
 ### Minor Changes
