@@ -104,6 +104,8 @@ With `writeFile` on, the file belongs to **the profile that wrote it**: a relati
 
 ## Install
 
+Supports DSH 0.2.x from 0.2.1-rc.2 and the whole 0.3.x line (verified on 0.2.3-alpha.4, 0.3.0-alpha.1 and 0.3.0-rc.1; the gate is `engines.dsh`).
+
 ### Plugin manager
 
 Install `dsh-lan-link` from Settings → Plugins, enable it, and restart when prompted. Works for both Desktop and Web.
