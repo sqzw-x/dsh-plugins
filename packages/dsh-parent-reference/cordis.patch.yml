@@ -1,0 +1,21 @@
+# dsh-parent-reference bundle layer.
+#
+# The stock local provider deliberately stops at the Session workspace root,
+# so an @ query containing ".." has nothing to list. This bundle swaps that
+# provider row for this package, which keeps its normal completion behavior
+# and adds parent-relative directory listings. Two providers cannot own
+# `ctx.fileReferences` in one composition, hence the explicit disable first.
+#
+# To undo the whole bundle, disable dsh-parent-reference in Plugin Manager
+# (which removes this layer and restores the stock row) or remove the bundle.
+- id: file-reference-local
+  disabled: true
+
+- insert:
+    - id: parent-reference
+      name: 'dsh-parent-reference'
+      # The configuration keys are the stock provider's, because this provider
+      # subclasses it:
+      #   maxResults: 20
+      #   maxEntries: 50000
+      #   excludedDirectories: ['.git', 'node_modules', 'dist', ...]

@@ -1,0 +1,99 @@
+{
+  "name": "dsh-parent-reference",
+  "version": "0.0.0",
+  "description": "Browse parent directories from DeepSeek Harness's @ completion menu: type @../ to list and filter directories and files above the current workspace.",
+  "license": "MIT",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "icon": "./icon.svg",
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale",
+    "README.md",
+    "README.en.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "file-reference",
+    "at-mention",
+    "parent-directory",
+    "workspace",
+    "引用",
+    "上级目录"
+  ],
+  "engines": {
+    "node": ">=22.18",
+    "dsh": ">=0.3.0-rc.2 <0.4.0-0"
+  },
+  "scripts": {
+    "build": "tsdown",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck",
+    "test": "npm run build && node --test test/*.test.ts",
+    "prepack": "npm run build",
+    "verify": "npm run typecheck && npm run test"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.3.0-rc.2": "compatible"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-file-reference-local": "*",
+    "@deepseek-ai/dsh-working-directory": "*"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-file-reference-local": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-working-directory": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/dsh-agent": "catalog:",
+    "@deepseek-ai/dsh-file-reference": "catalog:",
+    "@deepseek-ai/dsh-file-reference-local": "catalog:",
+    "@deepseek-ai/dsh-working-directory": "catalog:",
+    "@types/node": "catalog:",
+    "dsh-plugin-toolkit": "workspace:*",
+    "tsdown": "catalog:",
+    "typescript": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sqzw-x/dsh-plugins.git",
+    "directory": "packages/dsh-parent-reference"
+  },
+  "homepage": "https://github.com/sqzw-x/dsh-plugins/tree/main/packages/dsh-parent-reference#readme",
+  "bugs": {
+    "url": "https://github.com/sqzw-x/dsh-plugins/issues"
+  }
+}

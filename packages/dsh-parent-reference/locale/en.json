@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Parent directory references",
+    "description": "Browse parent directories above the current workspace from the @ completion menu with @../, filtering files and folders by name."
+  }
+}
