@@ -4,11 +4,11 @@
 
 ## What it does
 
-The stock local file-reference provider lists only paths inside the Session workspace root; `@../` is rejected. This plugin replaces the local provider and adds parent-directory listings while preserving the stock `@` behavior:
+The stock local file-reference provider lists only paths inside the Session workspace root; `@..` and `@../` are rejected. This plugin replaces the local provider and adds parent-directory listings while preserving the stock `@` behavior:
 
 | Input | Result |
 |---|---|
-| `@../` | List the parent directory's files and folders |
+| `@..` or `@../` | List the parent directory's files and folders |
 | `@../../` or `@../..` | List the grandparent directory |
 | `@../sib` | Filter the parent directory by name |
 | `Tab` / a folder row's chevron | Descend into a folder without closing the menu |
@@ -30,15 +30,17 @@ The package requires a DSH 0.3.x host that provides `ctx.fileReferences`. Its `c
 ## Behavior and limits
 
 - Only queries with a standalone `..` path segment that resolve outside the workspace are listed here. Queries inside the workspace still go to the stock provider, so normal completion keeps its exact original path, timing, and ordering.
-- Symbolic-link directories are never listed as directories or followed through an explicitly typed prefix.
+- Symbolic links (files and directories) are never listed, and an explicitly typed symbolic-link directory is not followed.
 - Hidden entries are omitted unless the fragment starts with `.`; `.git`, `node_modules`, `dist`, and the other stock defaults stay excluded.
-- An unreadable parent directory quietly returns no rows; a cancelled lookup stops promptly. Climbing stops at the filesystem root.
+- A missing or unreadable directory yields no file candidates; when no session candidate matches either, the popup closes. A cancelled lookup stops as soon as possible. Climbing stops at the filesystem root.
 - The DSH `@` menu generates the reference text after a pick. Candidate paths keep the relative `../…` spelling; a selected absolute reference is joined to the current workspace's absolute path and may therefore contain a `..` segment, which hosts resolve normally.
 - The plugin widens **candidate browsing** only. Whether the model can then read or write a file outside the workspace still depends on DSH's filesystem permissions and your approval settings.
 
 ## Configuration
 
 The configuration keys are the stock provider's, because this provider subclasses it and reuses the same schema:
+
+If you configured values on the stock `file-reference-local` row, this plugin does not read the old row's config; write the same `config` on the new row.
 
 ```yaml
 - id: parent-reference
