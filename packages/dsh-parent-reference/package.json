@@ -1,6 +1,6 @@
 {
   "name": "dsh-parent-reference",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Browse parent directories from DeepSeek Harness's @ completion menu: type @../ to list and filter directories and files above the current workspace.",
   "license": "MIT",
   "type": "module",
