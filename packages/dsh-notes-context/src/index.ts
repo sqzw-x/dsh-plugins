@@ -108,6 +108,7 @@ export { NOTEBOOK_SECTIONS, NOTEBOOK_TOOL_DESCRIPTION, reminderText } from './br
 export type { ReminderKind } from './brief.ts'
 export { decideHold } from './hold.ts'
 export type { ArmedHold, HoldDecision, HoldInputs } from './hold.ts'
+export { registerNotesReminder } from './reminder.ts'
 export {
 	latestNotebook,
 	latestNotebookSeq,

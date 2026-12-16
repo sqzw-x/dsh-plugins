@@ -183,3 +183,11 @@ DSH 内置压缩严格校验配置：不认识的键直接拒绝。所以本插�
 - **笔记本落在 `user/message` 上。** DSH 0.2.0-rc.2 要求未知事件类型携带 `ignorable` 标记才能被重新加载，而 SDK 没有写入该标记的接口，所以无法声明自有事件类型。详见 `src/notebook.ts` 顶部论证。
 - **摘要外面还有一层壳。** 内置压缩把每段静态摘要包进 `CHECKPOINT_PREAMBLE` + `<compacted-summary>`；除非重写整个事务，否则这层去不掉。内层的 `<context-window-rollover>` 块逐字保留。
 - **`enabled: false` 不是卸载。** 工具在挂载时注册，volatile 提交不会重新挂载，所以关掉后工具仍在模型的目录里，只是每次调用被拒（下一次调用起）。要从目录里消失得重启 app。
+
+## 提醒能不能投递，不看 `decision.messages.length`
+
+DSH 的 `agent/pre-step` 是多层 waterfall。本包用 `{ prepend: true }` 排到内置压缩前面，但同为 `prepend` 的 time-context 等在更外层（注册更晚 → `unshift` 到最前）：它先 `await next()`，再把自己的快照加进返回的 decision。于是本包 listener 在 `await next()` 之后看到的 `decision.messages` 可以是空数组，而这一步照样会进入——旧代码因此把刚算好的完整 brief 丢掉（第一次过阈的 hold 计划和 armHold 都做了）。
+
+loop 真正看的是 `turnEnds` 和 `phase.step`，两者可从 payload 的 `step` 推出：`step === 1` 是 turn 的第一次提案，空 decision 会结束 turn；任何后继 step 都只会在上一 step 让 loop 继续时到达。所以在 `step > 1` 上空 decision 补 reminder 不会造 step；`step === 1` 判空时则要回滚 `holdBoundary` / `holdRevision` 并释放刚 arm 的 hold。
+
+`holdBoundary === boundary` 只表示「问过」，不表示后端还挂着 hold：expire 会删后端条目但不清提醒的标记，旧代码会一直发 `still held` 的 nudge。`NotesCompactionEngine.hasHold(session)` 是给提醒的探针——只有 hold 仍在才发 nudge。写入答案后本窗口静默靠的是 `revision > holdRevision` 的比较，因此不应清 `holdBoundary`：清了会把同一窗口当成新窗口，为刚写好的 notebook 再 arm 一个 hold。
