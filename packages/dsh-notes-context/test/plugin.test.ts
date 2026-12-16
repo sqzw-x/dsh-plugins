@@ -34,6 +34,7 @@ import {
 	notebookBlock,
 	notebookBytes,
 	reminderText,
+	registerNotesReminder,
 	readHistory,
 	resolveReserveTokens,
 	unwrapNotebookBlock,
@@ -931,6 +932,7 @@ test('the reminder arms a hold the engine honours, and a write releases it', () 
 	const revision = latestNotebook(session)?.revision ?? 0
 
 	engine.armHold(session, { revision, boundary: -1 })
+	assert.equal(engine.hasHold(session), true)
 	// Unwritten: the engine must refuse the pressure rollover even though pressure
 	// is the backend's own reason to run.
 	assert.equal(engine.heldForTest(session, liveSignal()), true)
@@ -938,6 +940,7 @@ test('the reminder arms a hold the engine honours, and a write releases it', () 
 	// The model answers with a write; the reminder releases the hold.
 	writeNotebook(session, 'FRESH-REVISION', writeOptions())
 	engine.releaseHold(session)
+	assert.equal(engine.hasHold(session), false)
 	assert.equal(engine.heldForTest(session, liveSignal()), false)
 })
 
@@ -962,6 +965,7 @@ test('an unanswered hold expires instead of stalling the session forever', () =>
 	for (let attempt = 0; attempt < 5; attempt += 1) decisions.push(engine.heldForTest(session, liveSignal()))
 	// Four postponements, then it gives up and lets the rollover through.
 	assert.deepEqual(decisions, [true, true, true, true, false])
+	assert.equal(engine.hasHold(session), false)
 })
 
 test('the master switch also stops an armed hold from postponing', () => {
@@ -1166,4 +1170,87 @@ test('the profile engine stands down for an Agent that has its own backend', asy
 	// Nothing about this range is compactable; the point is that the profile
 	// engine does not even try, because another instance owns this Agent.
 	assert.equal(await engine.compactIfNeeded({ session }, 'pressure', liveSignal()), null)
+})
+
+/**
+ * A reminder harness: the few services `planReminder` reads, no Agent loop.
+ *
+ * `ctx.waterfall` invokes the listener with the same payload shape the loop
+ * hands it, and the outer context listeners are simply absent — which is what
+ * makes the empty-decision case below the same shape as a mid-turn step.
+ *
+ * @returns the pre-step driver plus the armed-hold flag the fake backend tracks.
+ */
+function newReminderHarness() {
+	const ctx = new Context()
+	const backend = {
+		armed: false,
+		config: { thresholdRatio: 0.4, headroomTokens: 65_536 },
+		armHold() {
+			this.armed = true
+		},
+		hasHold() {
+			return this.armed
+		},
+		releaseHold() {
+			this.armed = false
+		},
+	}
+	ctx.provide('tokenMeter', { measure: () => ({ totalTokens: 500_000 }) })
+	ctx.provide('llm', {
+		resolveModelInfo: async () => ({ context: { contextWindow: 1_000_000 }, defaultMaxTokens: 0 }),
+	})
+	ctx.provide('compaction', backend)
+	registerNotesReminder(ctx, notesConfig())
+	const session = {
+		seq: 0,
+		eventAt: () => undefined,
+		requestHeader: () => ({ config: { provider: 'p', model: 'm', maxTokens: 1000 } }),
+		surface: { contentGeneration: 0, nodes: [] },
+	}
+	const preStep = (step, messages = []) =>
+		ctx.waterfall(
+			'agent/pre-step',
+			{ agent: { session }, signal: liveSignal(), turn: 1, step, messages },
+			async () => ({ kind: 'enter', messages: [] }),
+		)
+	return { backend, preStep }
+}
+
+test('a due reminder lands on a later step even when the base decision has no messages', async () => {
+	// The old guard read decision.messages after await next() and threw the plan
+	// away. On a later step of a turn the loop will enter the step regardless;
+	// outer prepended listeners merely add their context later, not before this.
+	const { preStep } = newReminderHarness()
+	const decision = await preStep(5)
+	assert.equal(decision.messages.length, 1)
+	assert.match(decision.messages[0].content[0].text, /Your context is over the rollover threshold/)
+})
+
+test('an empty turn-opening decision declines the reminder and rolls its plan back', async () => {
+	const { preStep } = newReminderHarness()
+	// Step 1 with no claimed message ends the turn: injecting there WOULD
+	// manufacture a step. The plan it computed must not leave the window
+	// looking 'already asked' when the next turn gets a real message.
+	const opening = await preStep(1)
+	assert.equal(opening.messages.length, 0)
+	const later = await preStep(5)
+	assert.equal(later.messages.length, 1)
+	assert.match(later.messages[0].content[0].text, /Your context is over the rollover threshold/)
+})
+
+test('a reminder stops nudging once the backend hold is gone', async () => {
+	const { backend, preStep } = newReminderHarness()
+	const asked = await preStep(5)
+	assert.equal(asked.messages.length, 1)
+	assert.equal(backend.armed, true)
+	const nudge = await preStep(5)
+	assert.equal(nudge.messages.length, 1)
+	assert.match(nudge.messages[0].content[0].text, /Compaction is still held/)
+	// The deferral budget is spent: the backend deleted its hold (expire), but
+	// the reminder's own boundary marker still equals the current boundary.
+	// 'Still held' would now be a lie — the window must go silent.
+	backend.armed = false
+	const afterExpiry = await preStep(5)
+	assert.equal(afterExpiry.messages.length, 0)
 })

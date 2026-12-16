@@ -607,6 +607,24 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 	}
 
 	/**
+	 * Whether a live notebook hold is armed for this session.
+	 *
+	 * The reminder keeps its own record of having ASKED for one boundary; only
+	 * this table knows whether that ask is still in force. It is what tells the
+	 * reminder that an expired hold (deleted after its deferral budget) must not
+	 * keep producing `still held` nudges — the reminder's boundary marker is not
+	 * cleared by expiry. A write also deletes the entry (through
+	 * {@link releaseHold} or {@link decideHold}'s revision comparison), but there
+	 * the raised notebook revision already ends the ask first.
+	 *
+	 * @param session - the session whose hold is queried.
+	 * @returns true while a hold the reminder armed is still live.
+	 */
+	hasHold(session: Session): boolean {
+		return this.holds.has(session)
+	}
+
+	/**
 	 * Reach the summarizer from tests.
 	 *
 	 * `summarize` is `protected` on the parent — deliberately, since it is the sole

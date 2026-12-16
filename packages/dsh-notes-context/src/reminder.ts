@@ -31,13 +31,21 @@
  *
  * ## The turn-liveness guard is load-bearing
  *
- * That same array is the loop's turn-liveness test
- * (`dsh-agent-loop/lib/index.js:962-966`): a decision with no messages ends the
- * turn, so a listener that appends unconditionally manufactures a step — and
- * keeps manufacturing them, one per reminder — instead of letting the agent go
- * idle. The injection here is therefore gated on the loop having decided to
- * enter the step for its own reasons, which makes them incapable of changing
- * any turn's outcome.
+ * `decision.messages` is also the loop's turn-liveness test: an empty decision
+ * ends the turn on its first step (`phase.step === 0`) and after a step that
+ * already concluded it (`turnEnds`). Appending unconditionally would manufacture
+ * a step — and keep manufacturing them, one per reminder — instead of letting
+ * the agent go idle.
+ *
+ * It cannot be tested from the array after `await next()`. Other prepended
+ * listeners are OUTSIDE this one in the waterfall (they were registered later,
+ * so `unshift` put them first) and call `next()` before appending their own
+ * snapshot; the array is still empty when this listener sees it, even though
+ * the step will proceed with their message. What the loop actually consults is
+ * `turnEnds` and `phase.step`, both observable from the payload: `step === 1`
+ * is a turn's first proposal, and any later step is reached only after a step
+ * that left the loop running. A reminder on a later step with an empty
+ * decision therefore manufactures nothing.
  *
  * @module dsh-notes-context/reminder
  */
@@ -299,7 +307,38 @@ async function planReminder(
 	 * Re-arming does NOT reset the backend's deferral budget: `armHold` touches the
 	 * hold only, never the counter, so this cannot become an unbounded postponement. */
 	if (revision > (state.holdRevision ?? 0)) return undefined
+	/* An answered write is silent for this window: the revision it allocated is
+	 * above the held one, and the release it got lets the rollover proceed. An
+	 * EXPIRED hold is silent too: the backend deleted the entry after four
+	 * deferrals, and a 'still held' line would be a lie with nothing left to hold
+	 * on. `holdBoundary === boundary` cannot tell these apart because the expiry
+	 * (like the answer) leaves the reminder's bookkeeping alone, so ask the
+	 * backend for the live entry when it offers that probe. A foreign backend
+	 * without it keeps the old nudge behaviour. */
+	if (holdIsArmed(backend, session) === false) return undefined
 	return { kind: 'nudge', boundary: state.boundary, revision, backend }
+}
+
+/**
+ * Whether one compaction backend currently has a live notebook hold armed.
+ *
+ * The reminder's own `holdBoundary` records that it ASKED; only the backend's
+ * hold table knows whether that ask is still in force. Structural and
+ * best-effort, like {@link lockAbsoluteTrigger}: a backend that does not expose
+ * the probe answers `undefined` and is treated as the pre-existing nudge path.
+ *
+ * @param backend - the backend this Agent's rollover will actually run on.
+ * @param session - the session whose hold is queried.
+ * @returns true/false from the backend, or `undefined` when it cannot answer.
+ */
+function holdIsArmed(backend: CompactionEngine, session: Session): boolean | undefined {
+	const probe = (backend as { hasHold?: (session: Session) => boolean }).hasHold
+	if (typeof probe !== 'function') return undefined
+	try {
+		return probe.call(backend, session)
+	} catch {
+		return undefined
+	}
 }
 
 /**
@@ -397,7 +436,7 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
 
 	ctx.on(
 		'agent/pre-step',
-		async ({ agent, signal }, next) => {
+		async ({ agent, signal, step }, next) => {
 			const session = agent.session
 			const state = stateOf(session)
 
@@ -420,11 +459,23 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
 			const decision = await next()
 			if (decision.kind !== 'enter') return decision
 			if (signal.aborted) return decision
-			/* Never manufacture a step: an empty decision is how the loop ends a
-			 * turn and how it declines to open one (`dsh-agent-loop:962-966`). */
-			if (decision.messages.length === 0) return decision
-
 			if (plan === undefined) return decision
+			/* An empty decision ends the turn only on a turn's first step; every later
+			 * step is reached after a step the loop kept running, so a reminder there
+			 * manufactures nothing. Checking the array after `next()` would be wrong
+			 * for another reason too: outer prepended listeners (time-context is one)
+			 * append their snapshot only after this listener has already returned. */
+			if (decision.messages.length === 0 && step === 1) {
+				/* The turn ends here, so the model never saw this plan. Do not leave the
+				 * window looking 'already asked', nor a hold armed by a reminder that was
+				 * never delivered: the next turn may still get the full brief. */
+				if (plan.kind === 'hold') {
+					state.holdBoundary = undefined
+					state.holdRevision = undefined
+					releaseHold(ctx, plan.backend, session)
+				}
+				return decision
+			}
 			/* Both kinds are injected. The first ask carries the full brief; each
 			 * later step of the same hold carries one line, so a step spent entirely
 			 * on a long tool call cannot silently pass the only ask the model gets. */
@@ -436,7 +487,7 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
 		{ prepend: true },
 	)
 
-	/* Answering a write clears the hold, whichever step it arrives on.
+	/* Answering a write releases the hold, whichever step it arrives on.
 	 *
 	 * This listens for the `context_notes` CALL rather than watching for a new
 	 * revision, because the call is the only moment the two halves need to agree
@@ -444,7 +495,13 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
 	 * backend will project is already the accepted one. A model that rewrites the
 	 * notebook without changing a character still counts — it re-read the state
 	 * and decided the record was right — which is why the test is the revision the
-	 * call allocated, not a difference in the text. */
+	 * call allocated, not a difference in the text.
+	 *
+	 * Deliberately leaves `state.holdBoundary` in place: this window has not been
+	 * re-asked and must not look like a fresh one. The revision comparison is what
+	 * ends the ask (`revision > holdRevision` makes planReminder silent), and
+	 * clearing the boundary here would re-arm a hold for a notebook the model has
+	 * just rewritten. */
 	ctx.on('session/event', (session, event) => {
 		if (event.type !== 'tool/call') return
 		const state = states.get(session)
@@ -455,7 +512,6 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
 		if (!isNotebookWrite(data)) return
 		const revision = latestNotebook(session)?.revision ?? 0
 		if (revision <= (state.holdRevision ?? 0)) return
-		state.holdBoundary = undefined
 		releaseHold(ctx, state.backend, session)
 	})
 }
