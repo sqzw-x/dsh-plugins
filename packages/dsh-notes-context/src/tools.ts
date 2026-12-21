@@ -391,6 +391,24 @@ function utf8Window(bytes: Buffer, start: number, maxBytes: number): Utf8Window 
 }
 
 /**
+ * Read the Session's event snapshot through the async API when the host has it.
+ *
+ * DSH 0.2.3-alpha.4 introduced `Session.readEvents` as the non-deprecated
+ * successor to the synchronous `snapshotEvents` (existing callers may remain
+ * unmigrated, but new calls are prohibited). This package still declares
+ * support down to 0.2.0-rc.2, where only `snapshotEvents` exists, so the old
+ * call is kept solely as that compatibility fallback.
+ *
+ * @param session - the live session to read.
+ * @returns the immutable event snapshot.
+ */
+async function readSessionSnapshot(session: Session): Promise<readonly SessionEvent[]> {
+	const modern = session as unknown as { readEvents?: () => Promise<readonly SessionEvent[]> }
+	if (typeof modern.readEvents === 'function') return await modern.readEvents()
+	return session.snapshotEvents()
+}
+
+/**
  * Render the selected events in full, then return one UTF-8 byte page of that
  * complete text.
  *
@@ -413,13 +431,13 @@ function utf8Window(bytes: Buffer, start: number, maxBytes: number): Utf8Window 
  * @param signal - caller-owned cancellation.
  * @returns one page and the metadata needed to continue from it.
  */
-export function readHistory(
+export async function readHistory(
 	session: Session,
 	options: HistoryReadOptions,
 	cfg: Config,
 	signal: AbortSignal,
-): HistoryPage {
-	const events = session.snapshotEvents()
+): Promise<HistoryPage> {
+	const events = await readSessionSnapshot(session)
 	const total = events.length
 	const lower = options.from ?? 0
 	const upper = options.to ?? (total - 1)
@@ -698,7 +716,7 @@ export function registerTools(ctx: Context, cfg: Config): boolean {
 				if (args.from !== undefined && args.to !== undefined && args.from > args.to) {
 					throw new Error(`context_history: from (${String(args.from)}) must not exceed to (${String(args.to)})`)
 				}
-				return readHistory(
+				return await readHistory(
 					session,
 					{
 						...(args.from === undefined ? {} : { from: args.from }),

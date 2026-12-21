@@ -604,14 +604,14 @@ function pageBody(page) {
 	return cut < 0 ? '' : page.text.slice(cut + 2)
 }
 
-test('a search finds tool output past the summary cap and shows the hit', () => {
+test('a search finds tool output past the summary cap and shows the hit', async () => {
 	const session = newSession('search-1')
 	const filler = 'x'.repeat(400)
 	appendMessage(session, 'tool/result', 'tool', filler + ' the build failed with ENOENT on package.json')
 	const cfg = notesConfig()
 
 	// A plain summary read shows only the head, so the phrase is invisible there.
-	const read = readHistory(session, {}, cfg, liveSignal())
+	const read = await readHistory(session, {}, cfg, liveSignal())
 	assert.equal(read.view, 'summary')
 	assert.equal(read.matched, 1)
 	assert.equal(pageBody(read).includes('ENOENT'), false)
@@ -619,7 +619,7 @@ test('a search finds tool output past the summary cap and shows the hit', () => 
 
 	// A summary read with a query renders a hit snippet, so text past the cap
 	// stays visible.
-	const hit = readHistory(session, { query: 'ENOENT' }, cfg, liveSignal())
+	const hit = await readHistory(session, { query: 'ENOENT' }, cfg, liveSignal())
 	assert.equal(hit.matched, 1)
 	assert.equal(pageBody(hit).includes('ENOENT'), true)
 	assert.equal(pageBody(hit).includes('…'), true)
@@ -628,7 +628,7 @@ test('a search finds tool output past the summary cap and shows the hit', () => 
 	assert.equal(hit.text.includes('1 matches for "ENOENT"'), true)
 })
 
-test('a search is a literal substring, never a pattern', () => {
+test('a search is a literal substring, never a pattern', async () => {
 	const session = newSession('search-2')
 	appendMessage(session, 'user/message', 'user', 'value axb here, and a.b later')
 	const cfg = notesConfig()
@@ -636,31 +636,31 @@ test('a search is a literal substring, never a pattern', () => {
 	// A query is escaped: a.b matches the literal text only, so it cannot match
 	// axb. Nothing compiles a model-authored pattern — this scan is synchronous
 	// over every tool output and a backtracking pattern would hang the host.
-	const literal = readHistory(session, { query: 'a.b' }, cfg, liveSignal())
+	const literal = await readHistory(session, { query: 'a.b' }, cfg, liveSignal())
 	assert.equal(literal.matched, 1)
 	assert.equal(pageBody(literal).includes('a.b later'), true)
 	// A pattern-shaped query is just characters, and finds nothing in this body.
-	assert.equal(readHistory(session, { query: 'ERR_\\d+' }, cfg, liveSignal()).matched, 0)
+	assert.equal((await readHistory(session, { query: 'ERR_\\d+' }, cfg, liveSignal())).matched, 0)
 })
 
-test('view summary truncates each entry; view text keeps the complete projection', () => {
+test('view summary truncates each entry; view text keeps the complete projection', async () => {
 	const session = newSession('view-1')
 	const long = 'HEAD-' + 'x'.repeat(400) + '-TAIL-MARKER'
 	appendMessage(session, 'user/message', 'user', long)
 	const cfg = notesConfig()
 
-	const summary = readHistory(session, {}, cfg, liveSignal())
+	const summary = await readHistory(session, {}, cfg, liveSignal())
 	assert.equal(pageBody(summary).includes('TAIL-MARKER'), false)
 	assert.equal(pageBody(summary).includes('…'), true)
 
-	const text = readHistory(session, { view: 'text' }, cfg, liveSignal())
+	const text = await readHistory(session, { view: 'text' }, cfg, liveSignal())
 	assert.equal(text.view, 'text')
 	assert.equal(pageBody(text).includes('HEAD-'), true)
 	assert.equal(pageBody(text).includes('TAIL-MARKER'), true)
 	assert.equal(pageBody(text).includes('…'), false)
 })
 
-test('view raw returns the complete event data; query can be combined with it', () => {
+test('view raw returns the complete event data; query can be combined with it', async () => {
 	const session = newSession('view-2')
 	const long = 'HEAD-' + 'x'.repeat(400) + '-TAIL-MARKER'
 	appendMessage(session, 'assistant/message', 'assistant', long)
@@ -681,16 +681,16 @@ test('view raw returns the complete event data; query can be combined with it', 
 	)
 	const cfg = notesConfig()
 
-	const summary = readHistory(session, {}, cfg, liveSignal())
+	const summary = await readHistory(session, {}, cfg, liveSignal())
 	assert.equal(pageBody(summary).includes('TAIL-MARKER'), false)
 	assert.equal(pageBody(summary).includes('REASONING-ONLY'), false)
 
-	const text = readHistory(session, { view: 'text' }, cfg, liveSignal())
+	const text = await readHistory(session, { view: 'text' }, cfg, liveSignal())
 	assert.equal(pageBody(text).includes('TAIL-MARKER'), true)
 	// The text projection keeps text blocks only, not reasoning blocks.
 	assert.equal(pageBody(text).includes('REASONING-ONLY'), false)
 
-	const raw = readHistory(session, { view: 'raw' }, cfg, liveSignal())
+	const raw = await readHistory(session, { view: 'raw' }, cfg, liveSignal())
 	assert.equal(pageBody(raw).includes('REASONING-ONLY'), true)
 	assert.equal(pageBody(raw).includes('"provider":"prov"'), true)
 	assert.equal(pageBody(raw).includes('"inputTokens":1'), true)
@@ -698,22 +698,43 @@ test('view raw returns the complete event data; query can be combined with it', 
 
 	// query filters on the extracted transcript text in every view: it finds a
 	// phrase past the summary cap and pairs with a full projection.
-	const hit = readHistory(session, { view: 'text', query: 'TAIL-MARKER' }, cfg, liveSignal())
+	const hit = await readHistory(session, { view: 'text', query: 'TAIL-MARKER' }, cfg, liveSignal())
 	assert.equal(hit.matched, 1)
 	assert.equal(pageBody(hit).includes('HEAD-'), true)
 	assert.equal(pageBody(hit).includes('TAIL-MARKER'), true)
 
-	const rawHit = readHistory(session, { view: 'raw', query: 'TEXT-ONLY' }, cfg, liveSignal())
+	const rawHit = await readHistory(session, { view: 'raw', query: 'TEXT-ONLY' }, cfg, liveSignal())
 	assert.equal(rawHit.matched, 1)
 	assert.equal(pageBody(rawHit).includes('REASONING-ONLY'), true)
-	assert.equal(readHistory(session, { view: 'raw', query: 'REASONING-ONLY' }, cfg, liveSignal()).matched, 0)
+	assert.equal((await readHistory(session, { view: 'raw', query: 'REASONING-ONLY' }, cfg, liveSignal())).matched, 0)
 })
 
-test('offset pages the complete rendered text by UTF-8 bytes and rejoins exactly', () => {
+test('readHistory prefers readEvents and keeps a snapshotEvents fallback for old hosts', async () => {
+	const session = newSession('read-events')
+	appendMessage(session, 'user/message', 'user', 'ASYNC-READ-BODY')
+	const events = session.snapshotEvents()
+	const cfg = notesConfig()
+
+	const modern = {
+		id: 'modern-host',
+		readEvents: async () => events,
+		snapshotEvents: () => {
+			throw new Error('readHistory must use readEvents when the host has it')
+		},
+	}
+	const page = await readHistory(modern, { view: 'text' }, cfg, liveSignal())
+	assert.equal(pageBody(page).includes('ASYNC-READ-BODY'), true)
+
+	const legacy = { id: 'legacy-host', snapshotEvents: () => events }
+	const legacyPage = await readHistory(legacy, { view: 'text' }, cfg, liveSignal())
+	assert.equal(pageBody(legacyPage).includes('ASYNC-READ-BODY'), true)
+})
+
+test('offset pages the complete rendered text by UTF-8 bytes and rejoins exactly', async () => {
 	const session = newSession('page-1')
 	appendMessage(session, 'user/message', 'user', '分页🙂' + 'x'.repeat(80) + '中文尾')
 	appendMessage(session, 'tool/result', 'tool', 'second-' + '词'.repeat(20) + '-END')
-	const whole = readHistory(session, { view: 'text' }, notesConfig({ maxHistoryBytes: 1_000_000 }), liveSignal())
+	const whole = await readHistory(session, { view: 'text' }, notesConfig({ maxHistoryBytes: 1_000_000 }), liveSignal())
 	assert.equal(whole.offset, 0)
 	assert.equal(whole.nextOffset, undefined)
 	assert.equal(whole.matched, 2)
@@ -722,7 +743,7 @@ test('offset pages the complete rendered text by UTF-8 bytes and rejoins exactly
 
 	const cfg = notesConfig({ maxHistoryBytes: 37 })
 	const chunks = []
-	let page = readHistory(session, { view: 'text' }, cfg, liveSignal())
+	let page = await readHistory(session, { view: 'text' }, cfg, liveSignal())
 	let expectedOffset = 0
 	let pageCount = 0
 	for (;;) {
@@ -735,7 +756,7 @@ test('offset pages the complete rendered text by UTF-8 bytes and rejoins exactly
 		if (page.nextOffset === undefined) break
 		assert.ok(page.nextOffset > page.offset)
 		expectedOffset = page.nextOffset
-		page = readHistory(session, { view: 'text', offset: expectedOffset }, cfg, liveSignal())
+		page = await readHistory(session, { view: 'text', offset: expectedOffset }, cfg, liveSignal())
 	}
 	assert.ok(pageCount > 1)
 	assert.ok(chunks.every((chunk) => Buffer.byteLength(chunk, 'utf8') <= 37))
@@ -743,32 +764,32 @@ test('offset pages the complete rendered text by UTF-8 bytes and rejoins exactly
 	assert.equal(chunks.join('').includes('\uFFFD'), false)
 })
 
-test('offset must be a non-negative UTF-8 character boundary within the result', () => {
+test('offset must be a non-negative UTF-8 character boundary within the result', async () => {
 	const session = newSession('page-2')
 	appendMessage(session, 'user/message', 'user', '汉字🙂abc')
 	const cfg = notesConfig()
-	const whole = readHistory(session, { view: 'text' }, cfg, liveSignal())
+	const whole = await readHistory(session, { view: 'text' }, cfg, liveSignal())
 	const body = pageBody(whole)
 	const index = body.indexOf('汉')
 	assert.ok(index >= 0)
 	const inside = Buffer.byteLength(body.slice(0, index), 'utf8') + 1
-	assert.throws(() => readHistory(session, { view: 'text', offset: inside }, cfg, liveSignal()), /character boundary/u)
-	assert.throws(() => readHistory(session, { view: 'text', offset: -1 }, cfg, liveSignal()), /non-negative integer/u)
-	assert.throws(() => readHistory(session, { view: 'text', offset: 1.5 }, cfg, liveSignal()), /non-negative integer/u)
-	assert.throws(
+	await assert.rejects(() => readHistory(session, { view: 'text', offset: inside }, cfg, liveSignal()), /character boundary/u)
+	await assert.rejects(() => readHistory(session, { view: 'text', offset: -1 }, cfg, liveSignal()), /non-negative integer/u)
+	await assert.rejects(() => readHistory(session, { view: 'text', offset: 1.5 }, cfg, liveSignal()), /non-negative integer/u)
+	await assert.rejects(
 		() => readHistory(session, { view: 'text', offset: whole.totalBytes + 1 }, cfg, liveSignal()),
 		/exceeds the rendered result/u,
 	)
 
-	const atEnd = readHistory(session, { view: 'text', offset: whole.totalBytes }, cfg, liveSignal())
+	const atEnd = await readHistory(session, { view: 'text', offset: whole.totalBytes }, cfg, liveSignal())
 	assert.equal(atEnd.nextOffset, undefined)
 	assert.equal(pageBody(atEnd), '')
 })
 
-test('a large range is not entry-capped: every selected event is rendered', () => {
+test('a large range is not entry-capped: every selected event is rendered', async () => {
 	const session = newSession('page-3')
 	for (let i = 0; i < 250; i += 1) appendMessage(session, 'user/message', 'user', 'EVENT-' + String(i))
-	const page = readHistory(session, { view: 'text' }, notesConfig({ maxHistoryBytes: 1_000_000 }), liveSignal())
+	const page = await readHistory(session, { view: 'text' }, notesConfig({ maxHistoryBytes: 1_000_000 }), liveSignal())
 	assert.equal(page.total, 250)
 	assert.equal(page.matched, 250)
 	assert.equal(page.nextOffset, undefined)
@@ -776,88 +797,88 @@ test('a large range is not entry-capped: every selected event is rendered', () =
 	assert.equal(pageBody(page).includes('EVENT-249'), true)
 })
 
-test('caseSensitive opts out of the default case folding', () => {
+test('caseSensitive opts out of the default case folding', async () => {
 	const session = newSession('search-4')
 	appendMessage(session, 'user/message', 'user', 'Deploy finished')
 	const cfg = notesConfig()
 
-	assert.equal(readHistory(session, { query: 'deploy' }, cfg, liveSignal()).matched, 1)
-	assert.equal(readHistory(session, { query: 'deploy', caseSensitive: true }, cfg, liveSignal()).matched, 0)
+	assert.equal((await readHistory(session, { query: 'deploy' }, cfg, liveSignal())).matched, 1)
+	assert.equal((await readHistory(session, { query: 'deploy', caseSensitive: true }, cfg, liveSignal())).matched, 0)
 })
 
-test('scope narrows a search to one kind of event', () => {
+test('scope narrows a search to one kind of event', async () => {
 	const session = newSession('search-5')
 	appendMessage(session, 'user/message', 'user', 'needle from the user')
 	appendMessage(session, 'tool/result', 'tool', 'needle from a tool')
 	appendMessage(session, 'assistant/message', 'assistant', 'needle from the model')
 	const cfg = notesConfig()
 
-	const byScope = (scope) => readHistory(session, { query: 'needle', scope }, cfg, liveSignal())
-	assert.equal(byScope('user').matched, 1)
-	assert.equal(pageBody(byScope('user')).includes('user/message'), true)
-	assert.equal(byScope('tool_result').matched, 1)
-	assert.equal(pageBody(byScope('tool_result')).includes('tool/result'), true)
-	assert.equal(byScope('assistant').matched, 1)
-	assert.equal(byScope('all').matched, 3)
+	const byScope = async (scope) => await readHistory(session, { query: 'needle', scope }, cfg, liveSignal())
+	assert.equal((await byScope('user')).matched, 1)
+	assert.equal(pageBody(await byScope('user')).includes('user/message'), true)
+	assert.equal((await byScope('tool_result')).matched, 1)
+	assert.equal(pageBody(await byScope('tool_result')).includes('tool/result'), true)
+	assert.equal((await byScope('assistant')).matched, 1)
+	assert.equal((await byScope('all')).matched, 3)
 })
 
-test('the plugin own notebook messages are not user events', () => {
+test('the plugin own notebook messages are not user events', async () => {
 	const session = newSession('search-6')
 	const written = writeNotebook(session, 'NOTEBODY is the marker', writeOptions())
 	appendOne(session, 'user/message', written.message, { surfaceOp: 'append' })
 	const cfg = notesConfig()
 
-	assert.equal(readHistory(session, { query: 'NOTEBODY', scope: 'user' }, cfg, liveSignal()).matched, 0)
-	assert.equal(readHistory(session, { query: 'NOTEBODY' }, cfg, liveSignal()).matched, 1)
+	assert.equal((await readHistory(session, { query: 'NOTEBODY', scope: 'user' }, cfg, liveSignal())).matched, 0)
+	assert.equal((await readHistory(session, { query: 'NOTEBODY' }, cfg, liveSignal())).matched, 1)
 })
 
-test('a range still bounds a search', () => {
+test('a range still bounds a search', async () => {
 	const session = newSession('search-7')
 	const first = appendMessage(session, 'user/message', 'user', 'needle one')
 	appendMessage(session, 'user/message', 'user', 'needle two')
 	const cfg = notesConfig()
 
-	const bounded = readHistory(session, { query: 'needle', from: 0, to: Number(first.seq) }, cfg, liveSignal())
+	const bounded = await readHistory(session, { query: 'needle', from: 0, to: Number(first.seq) }, cfg, liveSignal())
 	assert.equal(bounded.matched, 1)
 	assert.equal(pageBody(bounded).includes('needle one'), true)
 })
 
-test('an empty query is a plain read, and query now combines with raw view', () => {
+test('an empty query is a plain read, and query now combines with raw view', async () => {
 	const session = newSession('search-8')
 	appendMessage(session, 'user/message', 'user', 'alpha')
 	const cfg = notesConfig()
 
-	const plain = readHistory(session, { query: '' }, cfg, liveSignal())
+	const plain = await readHistory(session, { query: '' }, cfg, liveSignal())
 	assert.equal(plain.matched, 1)
 	assert.equal(plain.text.includes('matches for'), false)
 
-	const raw = readHistory(session, { query: 'alpha', view: 'raw' }, cfg, liveSignal())
+	const raw = await readHistory(session, { query: 'alpha', view: 'raw' }, cfg, liveSignal())
 	assert.equal(raw.matched, 1)
 	assert.equal(pageBody(raw).includes('"alpha"'), true)
 })
 
-test('search arguments are validated before the scan', () => {
+test('search arguments are validated before the scan', async () => {
 	const session = newSession('search-9')
 	appendMessage(session, 'user/message', 'user', 'alpha')
 	const cfg = notesConfig()
 
-	assert.throws(() => readHistory(session, { scope: 'bogus' }, cfg, liveSignal()), /scope must be one of/u)
-	assert.throws(() => readHistory(session, { view: 'bogus' }, cfg, liveSignal()), /view must be one of/u)
-	assert.throws(() => readHistory(session, { from: 5, to: 1 }, cfg, liveSignal()), /must not exceed/u)
+	await assert.rejects(() => readHistory(session, { scope: 'bogus' }, cfg, liveSignal()), /scope must be one of/u)
+	await assert.rejects(() => readHistory(session, { view: 'bogus' }, cfg, liveSignal()), /view must be one of/u)
+	await assert.rejects(() => readHistory(session, { from: 5, to: 1 }, cfg, liveSignal()), /must not exceed/u)
 })
 
-test('scope also narrows a plain range read', () => {
+test('scope also narrows a plain range read', async () => {
 	const session = newSession('search-10')
 	appendMessage(session, 'user/message', 'user', 'from the user')
 	appendMessage(session, 'tool/result', 'tool', 'from a tool')
 	const cfg = notesConfig()
 
-	const onlyTools = readHistory(session, { scope: 'tool_result' }, cfg, liveSignal())
+	const onlyTools = await readHistory(session, { scope: 'tool_result' }, cfg, liveSignal())
 	assert.equal(onlyTools.matched, 1)
 	assert.equal(pageBody(onlyTools).includes('tool/result'), true)
 })
 
-test('system and developer messages render their own body', () => {
+test('system and developer messages render their own body', async () => {
 	// Both wrap their message in message; reading the wrapper as if it were the
 	// message produced an empty body, the same bug as with tool/result.
 	const session = newSession('search-11')
@@ -865,7 +886,7 @@ test('system and developer messages render their own body', () => {
 	appendMessage(session, 'developer/message', 'developer', 'DEVELOPER-BODY')
 	const cfg = notesConfig()
 
-	const text = readHistory(session, {}, cfg, liveSignal()).text
+	const text = (await readHistory(session, {}, cfg, liveSignal())).text
 	assert.equal(text.includes('SYSTEM-BODY'), true)
 	assert.equal(text.includes('DEVELOPER-BODY'), true)
 })
