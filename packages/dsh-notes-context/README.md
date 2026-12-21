@@ -70,18 +70,20 @@ context_notes { text: "" }       → 清空
 
 ### 原文回读 `context_history`
 
-滚动仅将被替换的历史移出模型可见范围，不删除（日志 append-only）。模型可按 seq 回读，也可以直接搜：
+滚动仅将被替换的历史移出模型可见范围，不删除（日志 append-only）。模型按 seq 区间、`scope` 或字面量搜索选出事件，再用 `view` 选择怎么渲染：
 
 ```
-context_history                                       → 索引
-context_history { from: 120, to: 200 }                → 指定区间
-context_history { from: 0, to: 50, raw: true }        → 原文
-context_history { query: "ENOENT" }                   → 最新匹配，附命中前后的片段
-context_history { query: "ERR_\\d+", regex: true }    → 正则
+context_history                                         → 摘要索引（summary，默认）
+context_history { from: 120, to: 200 }                  → 指定区间
+context_history { from: 0, to: 50, view: "text" }       → 完整正文
+context_history { from: 0, to: 50, view: "raw" }        → 原始 event.data JSON
+context_history { query: "ENOENT" }                     → 命中片段（summary 视图）
 context_history { query: "needle", scope: "tool_result" } → 只搜工具输出
 ```
 
-`query` 默认按字面量、不区分大小写匹配；`regex: true` 才当正则。结果按事件正文匹配，**不是按摘要**——摘要只有前 200 字符，搜索命中的位置可能在它之后。命中条目渲染成命中点附近的片段（每条目最多三处），所以模型看到的是原文而不是摘要开头。
+`view` 默认 `summary`：每条事件的 `fullEventText` 投影截到 `historySummaryMaxChars`（默认 200 字符）。`text` 是同一投影的完整版（不截断），`raw` 是 `JSON.stringify(event.data)`；两者都不做字符截断。`query` 在三种 view 下都只按字面量（默认不区分大小写）筛选事件，匹配完整正文而非摘要；在 `summary` 视图里命中条目渲染成命中点附近片段（前后各 60 字符、每条目最多三处），`text`/`raw` 下则完整渲染命中的事件。
+
+完整结果按 seq 升序渲染成一段文本，再按 UTF-8 字节分页：`offset` 是这段文本的字节偏移（默认 0），`maxHistoryBytes`（默认 51200）是一页正文的预算。响应给出 `totalBytes`、`matched` 和 `nextOffset`；`nextOffset` 存在时，用完全相同的参数把它作为 `offset` 再调一次。各页的正文切片按顺序拼接就是完整结果；页头不计入 offset。页可能从一条事件或 JSON 中间切开，因此单条超大事件也不会被丢掉或截断。
 
 `scope` 取值 `all`（默认）、`user`、`assistant`、`tool_call`、`tool_result`。插件自己的笔记与提醒消息虽然是 user 角色，但不算 `user` 事件——那是模型自己写的，要用 `context_notes` 读。
 
@@ -94,6 +96,8 @@ context_history { query: "needle", scope: "tool_result" } → 只搜工具输出
 | `thresholdTokens` | `-1` | 压缩阈值。绝对值优先：`450000` 即 450K，不随模型改变。`-1` 改用比例 `thresholdRatio` |
 | `keepRecentTokens` | `20000` | 滚动后保留的原文上限，绝对值。实际保留量更大（裁剪以整条消息为单位） |
 | `reserveTokens` | 留空 | 压缩阈值下方保留的余量。留空取窗口的 15%，不低于 16384。目标离窗口上限不足该值时，实际触发点会提前，最多提前该值 |
+| `maxHistoryBytes` | `51200` | `context_history` 一页正文的 UTF-8 字节预算（页头不计） |
+| `historySummaryMaxChars` | `200` | `summary` 视图下每条事件的字符上限 |
 
 **触发点取两道上限里低的那道**：`min(目标, 窗口 − 输出预留 − 余量)`。声明了 `maxTokens` 的供应商（pi-ai 系列）会占掉窗口的四成左右，目标设高时会被这道上限截住。这是窗口的物理限制，不是配置错误；想让目标精确命中，就把 `reserveTokens` 设小。
 

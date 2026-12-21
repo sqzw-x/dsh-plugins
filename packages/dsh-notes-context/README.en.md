@@ -105,21 +105,33 @@ condensed rather than discarded.
 ### Raw history read-back `context_history`
 
 A rollover moves the replaced history out of the model's view; it does not delete it (the
-log is append-only). The model can read the original text back by `seq`, or search it:
+log is append-only). The model selects events by seq range, `scope`, or a literal query and
+`view` chooses how to render them:
 
 ```
-context_history                                        → index
-context_history { from: 120, to: 200 }                 → range
-context_history { from: 0, to: 50, raw: true }         → raw text
-context_history { query: "ENOENT" }                    → newest matches, as snippets
-context_history { query: "ERR_\\d+", regex: true }     → regular expression
+context_history                                         → summary index (default)
+context_history { from: 120, to: 200 }                  → range
+context_history { from: 0, to: 50, view: "text" }       → complete text
+context_history { from: 0, to: 50, view: "raw" }        → event.data JSON, verbatim
+context_history { query: "ENOENT" }                     → hit snippets (summary view)
 context_history { query: "needle", scope: "tool_result" } → tool output only
 ```
 
-`query` is a literal, case-insensitive match unless `regex: true`. Matching runs against the
-event body, **not** the summary: the summary is the first 200 characters, and a hit is often
-past it — so a matching entry renders as snippets around the hit (up to three per entry)
-rather than as the head of the body.
+`view` defaults to `summary`: each event's `fullEventText` projection is cut to
+`historySummaryMaxChars` (200 characters by default). `text` is the same projection without
+the character cap; `raw` is `JSON.stringify(event.data)`; neither is character-truncated. In
+all three views, `query` is a literal, case-insensitive (unless `caseSensitive`) filter and
+matches the complete body, not the summary. In `summary` view a match renders as a snippet
+around the hit (60 characters each side, at most three per entry); `text`/`raw` render the
+matching events in full.
+
+The complete result is rendered in ascending seq order as one text, then paged in UTF-8
+bytes: `offset` is a byte offset into that text (default 0) and `maxHistoryBytes` (default
+51200) is the budget for one page of body text. The result reports `totalBytes`, `matched`,
+and `nextOffset`; when `nextOffset` is present, call again with the same arguments and
+`offset: nextOffset`. Concatenating the body slices in order gives the complete result; the
+page header is not counted in the offset. A page may start or end inside an event or a JSON
+token, so even one oversized entry is never dropped or shortened.
 
 `scope` is `all` (default), `user`, `assistant`, `tool_call`, or `tool_result`. The plugin's own
 notebook and reminder messages are user-shaped but are not `user` events here; read those with
@@ -135,6 +147,8 @@ The commonly used keys are below. All fields are on the settings page; derivatio
 | `thresholdTokens` | `-1` | Compaction trigger. An absolute count wins: `450000` means 450K regardless of model. `-1` uses the `thresholdRatio` instead |
 | `keepRecentTokens` | `20000` | Upper bound on retained text after a rollover, absolute. The real tail is larger, because selection works on whole messages |
 | `reserveTokens` | blank | Reserve below the trigger. Blank means 15% of the window, never below 16384. A target set closer to the window than this reserve comes earlier by at most the reserve |
+| `maxHistoryBytes` | `51200` | UTF-8 byte budget for one page of `context_history` body text (page header excluded) |
+| `historySummaryMaxChars` | `200` | Character cap per event in `summary` view |
 
 **The trigger is the lower of two ceilings**: `min(target, window − routed output
 reservation − reserve)`. A provider that declares `maxTokens` — the pi-ai family — spends

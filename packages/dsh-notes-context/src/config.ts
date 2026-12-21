@@ -184,13 +184,13 @@ export interface Config {
 	staticProvider: Volatile<string>
 	/** `model` label recorded on a static (non-LLM) summary result. */
 	staticModel: Volatile<string>
-	/** Default `context_history` entry count when the model gives no range. */
-	historyDefaultLimit: Volatile<number>
-	/** Hard cap on `context_history` entries returned from one call. */
-	maxHistoryEntries: Volatile<number>
-	/** Hard cap on the UTF-8 bytes of the `context_history` transcript text. */
+	/**
+	 * UTF-8 byte budget for one page of `context_history`'s rendered result. The
+	 * complete result is sliced from this many bytes at the call's `offset`; the
+	 * page header is not counted.
+	 */
 	maxHistoryBytes: Volatile<number>
-	/** Character cap for one `context_history` entry summary. */
+	/** Character cap for one `context_history` entry in `summary` view. */
 	historySummaryMaxChars: Volatile<number>
 	/** Suffix marking a summary that was truncated to `historySummaryMaxChars`. */
 	summaryTruncationMarker: Volatile<string>
@@ -217,8 +217,6 @@ export interface ResolvedConfigValues {
 	notebookSummaryMaxChars: number
 	staticProvider: string
 	staticModel: string
-	historyDefaultLimit: number
-	maxHistoryEntries: number
 	maxHistoryBytes: number
 	historySummaryMaxChars: number
 	summaryTruncationMarker: string
@@ -259,13 +257,11 @@ export const Config: Schema<ResolvedConfigValues, Config> = Schema.object({
 		.description('Character cap for a static summary body derived from the notebook.').volatile(),
 	staticProvider: Schema.string().default('dsh-notes-context').description('Provider label for a static summary result.').volatile(),
 	staticModel: Schema.string().default('static-rollover').description('Model label for a static summary result.').volatile(),
-	historyDefaultLimit: Schema.number().min(1).default(200).description('Default context_history entry count.').volatile(),
-	maxHistoryEntries: Schema.number().min(1).default(500).description('Maximum context_history entries per call.').volatile(),
-	maxHistoryBytes: Schema.number().min(1).default(51200).description('Maximum context_history text bytes per call.').volatile(),
+	maxHistoryBytes: Schema.number().min(1).default(51200).description('UTF-8 byte budget for one page of rendered context_history text (the page header is not counted).').volatile(),
 	historySummaryMaxChars: Schema.number()
 		.min(1)
 		.default(200)
-		.description('Character cap for one context_history entry summary.').volatile(),
+		.description('Character cap for one context_history entry in summary view.').volatile(),
 	summaryTruncationMarker: Schema.string().default('…').description('Suffix marking a truncated summary.').volatile(),
 	historyBoundaryMarker: Schema.string()
 		.default('[ROLLOVER BOUNDARY]')

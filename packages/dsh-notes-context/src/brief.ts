@@ -71,8 +71,8 @@ const FIDELITY_RULES = [
  * The `context_notes` tool description.
  *
  * Written as an answer to "what is this for", not as a parameter manual: the
- * call shapes are one sentence at the end, because a model that knows why the
- * notebook exists picks the right shape on its own.
+ * call shapes live on the `text` parameter's own description, so the schema
+ * does not state them twice.
  */
 export const NOTEBOOK_TOOL_DESCRIPTION = [
 	'Your persistent notebook: the notes that carry this task across a context rollover.',
@@ -83,8 +83,6 @@ export const NOTEBOOK_TOOL_DESCRIPTION = [
 	'',
 	FIDELITY_RULES,
 	'Prefer a `#seq` pointer over a copied log or file body: the log is still readable, and a pointer does not go stale.',
-	'',
-	'Call with no `text` to read the notebook, with `text` to replace it wholesale, or with an empty `text` to clear it.',
 ].join('\n')
 
 /**

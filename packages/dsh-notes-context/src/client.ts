@@ -77,8 +77,6 @@ const FIELD_IDS = {
 	notebookSummaryMaxChars: 'notebookSummaryMaxChars',
 	staticProvider: 'staticProvider',
 	staticModel: 'staticModel',
-	historyDefaultLimit: 'historyDefaultLimit',
-	maxHistoryEntries: 'maxHistoryEntries',
 	maxHistoryBytes: 'maxHistoryBytes',
 	historySummaryMaxChars: 'historySummaryMaxChars',
 	summaryTruncationMarker: 'summaryTruncationMarker',
@@ -105,8 +103,6 @@ const GROUPS: ReadonlyArray<{ id: string; fields: readonly FieldId[] }> = [
 	{
 		id: 'history',
 		fields: [
-			'historyDefaultLimit',
-			'maxHistoryEntries',
 			'maxHistoryBytes',
 			'historySummaryMaxChars',
 			'summaryTruncationMarker',
@@ -174,14 +170,10 @@ const zh: Record<string, string> = {
 	staticProviderHint: "写进 compaction/summary 的溯源标签，便于日后分辨「这段不是模型摘要」。",
 	staticModel: "摘要的 model 标记",
 	staticModelHint: "同上，作为模型字段写入。",
-	historyDefaultLimit: "context_history 默认条数",
-	historyDefaultLimitHint: "模型不指定范围时返回多少条。",
-	maxHistoryEntries: "单次返回条数上限",
-	maxHistoryEntriesHint: "硬上限，防止一次拉回整份日志。",
-	maxHistoryBytes: "单次返回字节上限",
-	maxHistoryBytesHint: "硬上限（UTF-8 字节）。超出的条目整条丢弃，不截半条。",
+	maxHistoryBytes: "单页正文的字节预算",
+	maxHistoryBytesHint: "每次 context_history 返回的正文切片上限（UTF-8 字节）。按完整结果切片；再用返回的 nextOffset 续读。页头不计入。",
 	historySummaryMaxChars: "单条摘要字符上限",
-	historySummaryMaxCharsHint: "索引视图里每条事件摘要多长。",
+	historySummaryMaxCharsHint: "summary 视图里每条事件摘要多长。",
 	summaryTruncationMarker: "截断标记",
 	summaryTruncationMarkerHint: "摘要被截断时追加的后缀。",
 	historyBoundaryMarker: "边界标记文字",
@@ -224,14 +216,10 @@ const en: Record<string, string> = {
 	staticProviderHint: "Recorded on compaction/summary, so a later reader can tell this was not a model summary.",
 	staticModel: "Summary model label",
 	staticModelHint: "The same, written as the model field.",
-	historyDefaultLimit: "context_history default entries",
-	historyDefaultLimitHint: "How many entries a range-less call returns.",
-	maxHistoryEntries: "History entries per call",
-	maxHistoryEntriesHint: "Hard cap, so one call cannot pull the whole log.",
-	maxHistoryBytes: "History bytes per call",
-	maxHistoryBytesHint: "Hard UTF-8 cap. An entry that would exceed it is dropped whole, never split.",
+	maxHistoryBytes: "History page body bytes",
+	maxHistoryBytesHint: "UTF-8 byte budget for each page of context_history body text. The complete result is sliced; pass nextOffset back as offset to continue. The page header is not counted.",
 	historySummaryMaxChars: "Per-entry summary length",
-	historySummaryMaxCharsHint: "How long each event summary is in the index view.",
+	historySummaryMaxCharsHint: "How long each event summary is in the summary view.",
 	summaryTruncationMarker: "Truncation marker",
 	summaryTruncationMarkerHint: "Appended to a summary that was cut short.",
 	historyBoundaryMarker: "Boundary marker text",
@@ -384,8 +372,6 @@ function NotesContextCard(props: {
 				primitives.settingsNumberField(FIELD_IDS.notebookSummaryMaxChars),
 				primitives.settingsTextField(FIELD_IDS.staticProvider),
 				primitives.settingsTextField(FIELD_IDS.staticModel),
-				primitives.settingsNumberField(FIELD_IDS.historyDefaultLimit),
-				primitives.settingsNumberField(FIELD_IDS.maxHistoryEntries),
 				primitives.settingsNumberField(FIELD_IDS.maxHistoryBytes),
 				primitives.settingsNumberField(FIELD_IDS.historySummaryMaxChars),
 				primitives.settingsTextField(FIELD_IDS.summaryTruncationMarker),
@@ -406,8 +392,6 @@ function NotesContextCard(props: {
 				notebookSummaryMaxChars: model.field(FIELD_IDS.notebookSummaryMaxChars),
 				staticProvider: model.field(FIELD_IDS.staticProvider),
 				staticModel: model.field(FIELD_IDS.staticModel),
-				historyDefaultLimit: model.field(FIELD_IDS.historyDefaultLimit),
-				maxHistoryEntries: model.field(FIELD_IDS.maxHistoryEntries),
 				maxHistoryBytes: model.field(FIELD_IDS.maxHistoryBytes),
 				historySummaryMaxChars: model.field(FIELD_IDS.historySummaryMaxChars),
 				summaryTruncationMarker: model.field(FIELD_IDS.summaryTruncationMarker),
@@ -427,8 +411,8 @@ function NotesContextCard(props: {
 	/** Current host values, used for the immediate-write toggles. */
 	const snapshotValues = (form.getSnapshot().value ?? {}) as Record<string, unknown>
 
-	// Sixteen rows in one flat list is unreadable, so render them under four
-	// headings that mirror how the fields are used.
+	// A long flat list is unreadable, so render the rows under headings that
+	// mirror how the fields are used.
 	const group = (id: string, children: unknown[]): unknown =>
 		react.createElement(
 			'section',

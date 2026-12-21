@@ -24,7 +24,6 @@ import {
 	NotebookTooLargeError,
 	latestNotebook,
 	markNotebookWriteRejected,
-	notebookBytes,
 	writeNotebook,
 } from './notebook.ts'
 import { NOTEBOOK_SOURCE_KIND, REMINDER_SOURCE_KIND } from './inject.ts'
@@ -177,46 +176,17 @@ function wrappedMessageText(data: Record<string, unknown>): string | undefined {
 	return isRecord(message) ? messageText(message) : undefined
 }
 
-/**
- * Build a compact, one-line-ish account of one log event for the model.
- *
- * The projection is lossy by design — {@link CONTEXT_HISTORY_TOOL} exists so the
- * model can pull any exact range it still needs, `raw: true` returns the original
- * JSON for a single call, and a search returns a snippet around the hit.
- *
- * @param event - one session log entry.
- * @param cfg - resolved configuration supplying the cap and marker.
- * @returns the summary string.
- */
-function summarizeEvent(event: SessionEvent, cfg: Config): string {
-	return truncateSummary(fullEventText(event), cfg)
-}
-
-/** One returned transcript entry with its stable sequence identity. */
-export interface HistoryEntry {
-	/** Stable session sequence number, usable as `from`/`to` on a later call. */
-	readonly seq: number
-	/** Session event type. */
-	readonly type: string
-	/** Compact account of the event. */
-	readonly summary: string
-}
-
-/** Canonical value returned by {@link CONTEXT_HISTORY_TOOL}. */
-export interface HistoryValue {
-	/** Returned entries in ascending sequence order. */
-	readonly entries: HistoryEntry[]
-	/** Rendered transcript text. */
-	readonly text: string
-	/** Total events in the session log, before range filtering and limits. */
-	readonly total: number
-}
-
 /** Which events a read or search may return. */
 export type HistoryScope = 'all' | 'user' | 'assistant' | 'tool_call' | 'tool_result'
 
 /** The values {@link HistoryScope} accepts, in the order the tool advertises them. */
 const HISTORY_SCOPES = ['all', 'user', 'assistant', 'tool_call', 'tool_result'] as const satisfies readonly HistoryScope[]
+
+/** How {@link CONTEXT_HISTORY_TOOL} renders a selected event. */
+export type HistoryView = 'summary' | 'text' | 'raw'
+
+/** The values {@link HistoryView} accepts, in the order the tool advertises them. */
+const HISTORY_VIEWS = ['summary', 'text', 'raw'] as const satisfies readonly HistoryView[]
 
 /** Longest accepted search pattern, in characters. */
 const MAX_QUERY_CHARS = 200
@@ -257,12 +227,39 @@ function scopeOfEvent(event: SessionEvent): Exclude<HistoryScope, 'all'> | 'othe
 	}
 }
 
-/** The body text a read renders and a search matches. */
-function bodyOf(event: SessionEvent, raw: boolean): string {
-	if (!raw) return fullEventText(event)
-	const data: unknown = event.data
-	const json = JSON.stringify(data)
+/**
+ * The event's data as the lossless JSON transport text (the `raw` view).
+ *
+ * This is `event.data` only: the event envelope (`seq`, `type`, `time`, ...)
+ * is represented by the rendered line header and is deliberately not repeated.
+ *
+ * @param event - one session log entry.
+ * @returns the JSON text, or an empty string when JSON cannot represent it.
+ */
+function rawEventText(event: SessionEvent): string {
+	const json = JSON.stringify(event.data)
 	return json === undefined ? '' : json
+}
+
+/**
+ * The body text one `view` renders for an event.
+ *
+ * `text` and `raw` are complete (no character cap). `summary` is the compact
+ * index view: its normal form cuts at `historySummaryMaxChars`, and when a
+ * search is active it renders the hit snippet instead so a match past that cap
+ * stays visible.
+ *
+ * @param event - one selected event.
+ * @param view - the projection to render.
+ * @param matcher - the active search matcher, if any.
+ * @param cfg - resolved configuration supplying the summary cap and marker.
+ * @returns the rendered body for this event.
+ */
+function bodyFor(event: SessionEvent, view: HistoryView, matcher: RegExp | undefined, cfg: Config): string {
+	if (view === 'raw') return rawEventText(event)
+	const text = fullEventText(event)
+	if (view === 'text') return text
+	return matcher === undefined ? truncateSummary(text, cfg) : (snippetFor(text, matcher) ?? truncateSummary(text, cfg))
 }
 
 /**
@@ -316,9 +313,18 @@ export interface HistoryReadOptions {
 	readonly from?: number
 	/** Inclusive upper bound; defaults to the newest event. */
 	readonly to?: number
-	/** Emit raw event JSON instead of compact summaries. */
-	readonly raw?: boolean
-	/** Text to search for; omitted or empty means "read the range" instead. */
+	/**
+	 * How to render each selected event: `summary` (default; compact index form),
+	 * `text` (the complete extracted transcript text), or `raw` (the complete
+	 * event data as JSON). `text` and `raw` are never shortened.
+	 */
+	readonly view?: HistoryView
+	/**
+	 * UTF-8 byte offset into the complete rendered result text. Defaults to 0.
+	 * Pass a previous result's `nextOffset` here to continue reading.
+	 */
+	readonly offset?: number
+	/** Literal text to filter events by; omitted or empty means no filter. */
 	readonly query?: string
 	/** Match case-sensitively. Defaults to false. */
 	readonly caseSensitive?: boolean
@@ -326,43 +332,93 @@ export interface HistoryReadOptions {
 	readonly scope?: HistoryScope
 }
 
-/** Internal transcript projection, before it is split into entries. */
-interface HistoryTranscript {
-	/** One rendered line per returned event, in ascending sequence order. */
-	readonly lines: readonly string[]
-	/** The joined transcript text, with header. */
+/** One UTF-8 byte page of the rendered history result. */
+export interface HistoryPage {
+	/** Page text delivered to the model: page header + exactly this byte slice. */
 	readonly text: string
-	/** Total events in the session log, before range filtering and limits. */
+	/** UTF-8 byte offset of this page's slice in the complete rendered result. */
+	readonly offset: number
+	/** Total UTF-8 bytes in the complete rendered result. */
+	readonly totalBytes: number
+	/** Offset to pass on the next call; absent when this page reaches the end. */
+	readonly nextOffset?: number
+	/** Total events in the session log, before filtering. */
 	readonly total: number
+	/** Events selected by range, scope and query filtering. */
+	readonly matched: number
+	/** The projection this call rendered. */
+	readonly view: HistoryView
+}
+
+/** One UTF-8 byte slice and the exclusive byte offset where it ends. */
+interface Utf8Window {
+	readonly text: string
+	readonly end: number
+}
+
+/** Whether a byte is a UTF-8 continuation byte (`10xxxxxx`). */
+function isContinuation(byte: number | undefined): boolean {
+	return byte !== undefined && (byte & 0xc0) === 0x80
 }
 
 /**
- * Assemble the rendered transcript, optionally filtered to search hits.
+ * Cut at most `maxBytes` of UTF-8 content out of `bytes` at byte `start`.
  *
- * Selection keeps the NEWEST events: with no explicit range a bounded sliding
- * window over the newest `historyDefaultLimit` events is taken, and with an
- * explicit range the newest `maxHistoryEntries` within that range are taken.
- * Either way the oldest events are the ones dropped, so a limit never hides
- * recent work. The same ceiling applies to search results, oldest dropped first.
+ * `start` must be a character boundary (every `nextOffset` this module returns
+ * is); the end is moved back to the nearest boundary when a cut would split a
+ * multi-byte character. A budget too small for the first character still takes
+ * that whole character so a call can never fail to make progress.
  *
- * Rendering then walks NEWEST to OLDEST, so the UTF-8 byte budget
- * (`maxHistoryBytes`) also cuts the tail last. An entry that would exceed the
- * budget is dropped whole rather than split, so every returned `seq` is a range
- * the model can re-read exactly. Lines are finally reversed into ascending
- * sequence order for readability.
+ * @param bytes - the complete rendered result, encoded as UTF-8.
+ * @param start - byte offset at which the page starts.
+ * @param maxBytes - page budget in UTF-8 bytes.
+ * @returns the decoded slice and its exclusive end offset.
+ */
+function utf8Window(bytes: Buffer, start: number, maxBytes: number): Utf8Window {
+	if (start > bytes.length) {
+		throw new Error(`${CONTEXT_HISTORY_TOOL}: offset (${String(start)}) exceeds the rendered result (${String(bytes.length)} bytes)`)
+	}
+	if (start > 0 && start < bytes.length && isContinuation(bytes[start])) {
+		throw new Error(`${CONTEXT_HISTORY_TOOL}: offset (${String(start)}) must fall on a UTF-8 character boundary`)
+	}
+	let end = Math.min(bytes.length, start + maxBytes)
+	while (end > start && end < bytes.length && isContinuation(bytes[end])) end -= 1
+	if (end === start && start < bytes.length) {
+		end = start + 1
+		while (end < bytes.length && isContinuation(bytes[end])) end += 1
+	}
+	return { text: bytes.toString('utf8', start, end), end }
+}
+
+/**
+ * Render the selected events in full, then return one UTF-8 byte page of that
+ * complete text.
+ *
+ * Selection is every event in the inclusive `from`/`to` range that passes the
+ * `scope` and literal `query` filters, in ascending `seq` order. There is no
+ * entry-count ceiling: all selected events are rendered into one canonical
+ * result — `summary` view caps each entry at `historySummaryMaxChars` (and
+ * uses hit snippets when `query` is active), while `text` and `raw` render
+ * complete bodies — and then the result is sliced at `offset` by the UTF-8
+ * byte budget ({@link Config.maxHistoryBytes}). The page header is not part of
+ * the offset domain and is not counted against the budget.
+ *
+ * Because the slice cuts a string rather than a list of entries, a page may
+ * begin or end inside a line, an entry, or a JSON token. Concatenating pages
+ * with the same options reproduces the complete rendered result exactly.
  *
  * @param session - the live session to read.
- * @param options - range, projection, search pattern, and scope.
- * @param cfg - resolved configuration supplying every limit.
+ * @param options - range, projection, paging offset, search pattern and scope.
+ * @param cfg - resolved configuration supplying the page and summary limits.
  * @param signal - caller-owned cancellation.
- * @returns the rendered transcript.
+ * @returns one page and the metadata needed to continue from it.
  */
 export function readHistory(
 	session: Session,
 	options: HistoryReadOptions,
 	cfg: Config,
 	signal: AbortSignal,
-): HistoryTranscript {
+): HistoryPage {
 	const events = session.snapshotEvents()
 	const total = events.length
 	const lower = options.from ?? 0
@@ -370,73 +426,64 @@ export function readHistory(
 	if (lower > upper) {
 		throw new Error(`${CONTEXT_HISTORY_TOOL}: from (${String(lower)}) must not exceed to (${String(upper)})`)
 	}
-	const raw = options.raw === true
+	const view = options.view ?? 'summary'
+	if (!HISTORY_VIEWS.includes(view)) {
+		throw new Error(`${CONTEXT_HISTORY_TOOL}: view must be one of ${HISTORY_VIEWS.join(', ')}`)
+	}
 	const scope = options.scope ?? 'all'
 	if (!HISTORY_SCOPES.includes(scope)) {
 		throw new Error(`${CONTEXT_HISTORY_TOOL}: scope must be one of ${HISTORY_SCOPES.join(', ')}`)
 	}
+	const offset = options.offset ?? 0
+	if (!Number.isSafeInteger(offset) || offset < 0) {
+		throw new Error(`${CONTEXT_HISTORY_TOOL}: offset must be a non-negative integer`)
+	}
 	// An empty query is a caller saying "no filter", not a pattern that matches
 	// every position.
 	const query = options.query === undefined || options.query.length === 0 ? undefined : options.query
-	if (query !== undefined && raw) {
-		throw new Error(`${CONTEXT_HISTORY_TOOL}: query cannot be combined with raw; search the summaries or read a range raw`)
-	}
 	const matcher = query === undefined ? undefined : buildMatcher(query, options.caseSensitive === true)
-	// With an explicit range the caller asked for exactly that window, so the
-	// ceiling is the hard cap only. With no range the caller wants "recent
-	// history", so a bounded sliding window over the newest events applies —
-	// this is what `historyDefaultLimit` configures.
-	const callerBounded = options.from !== undefined || options.to !== undefined
-	const ceiling = callerBounded
-		? cfg.maxHistoryEntries.get()
-		: Math.min(cfg.historyDefaultLimit.get(), cfg.maxHistoryEntries.get())
-	const byteBudget = cfg.maxHistoryBytes.get()
+
 	const selected: SessionEvent[] = []
-	/** Events that passed every filter, before the entry ceiling. */
-	let matched = 0
 	for (const event of events) {
 		const seq = Number(event.seq)
 		if (seq < lower || seq > upper) continue
 		if (scope !== 'all' && scopeOfEvent(event) !== scope) continue
-		// `search` ignores `lastIndex`, unlike `test` on a global regex.
-		if (matcher !== undefined && bodyOf(event, raw).search(matcher) < 0) continue
-		matched += 1
-		if (selected.length >= ceiling) selected.shift()
+		// `search` ignores `lastIndex`, unlike `test` on a global regex. Matching
+		// always runs on the complete extracted text, whatever the view.
+		if (matcher !== undefined && fullEventText(event).search(matcher) < 0) continue
 		selected.push(event)
 	}
-	const reversed: string[] = []
-	const reversedSeqs: number[] = []
-	let bytes = 0
-	for (let index = selected.length - 1; index >= 0; index -= 1) {
+
+	const blocks: string[] = []
+	for (const event of selected) {
 		if (signal.aborted) throw new Error(`${CONTEXT_HISTORY_TOOL} was cancelled`)
-		const event = selected[index]
-		if (event === undefined) continue
 		const seq = Number(event.seq)
 		const boundary = isBoundaryEvent(event) ? ` ${cfg.historyBoundaryMarker.get()}` : ''
-		const body = bodyOf(event, raw)
-		const rendered =
-			matcher === undefined ? truncateSummary(body, cfg) : (snippetFor(body, matcher) ?? truncateSummary(body, cfg))
-		const line = `#${seq} ${event.type}${boundary}\n${rendered}`
-		const lineBytes = notebookBytes(line)
-		if (reversedSeqs.length > 0 && bytes + lineBytes > byteBudget) break
-		reversed.push(line)
-		reversedSeqs.push(seq)
-		bytes += lineBytes
+		blocks.push(`#${String(seq)} ${event.type}${boundary}\n${bodyFor(event, view, matcher, cfg)}`)
 	}
-	const span =
-		reversedSeqs.length === 0
-			? `no entries shown of ${String(total)} events`
-			: `entries #${String(reversedSeqs[reversedSeqs.length - 1] as number)}-#${String(reversedSeqs[0] as number)} of ${String(total)} events`
-	// Report what was DROPPED, not just what came back: a limit that silently
-	// shortens a search result reads as "that is all there is".
-	const shown = reversedSeqs.length
-	const counted = query === undefined ? undefined : shown === matched ? `${String(matched)} matches` : `${String(shown)} of ${String(matched)} matches`
-	const header =
+	const complete = blocks.join('\n\n')
+	const bytes = Buffer.from(complete, 'utf8')
+	const totalBytes = bytes.length
+	const budget = Math.max(1, Math.floor(cfg.maxHistoryBytes.get()))
+	const window = utf8Window(bytes, offset, budget)
+	const nextOffset = window.end < totalBytes ? window.end : undefined
+
+	const queryShown = query === undefined ? '' : (query.length > 60 ? `${query.slice(0, 60)}…` : query)
+	const queryPart =
 		query === undefined
-			? `session ${String(session.id)} · ${span}\n\n`
-			: `session ${String(session.id)} · ${counted ?? ''} for "${query.length > 60 ? `${query.slice(0, 60)}…` : query}"${scope === 'all' ? '' : ` in ${scope}`}${shown < matched ? ' (oldest dropped by the entry ceiling and the byte budget; narrow the range)' : ''} · ${span}\n\n`
-	if (shown === 0) return { lines: [], text: '', total }
-	return { lines: reversed.reverse(), text: header + reversed.join('\n\n'), total }
+			? ''
+			: ` · ${String(selected.length)} matches for "${queryShown}"${scope === 'all' ? '' : ` in ${scope}`}`
+	const nextPart = nextOffset === undefined ? '' : ` · next offset ${String(nextOffset)}`
+	const header = `session ${String(session.id)} · view ${view} · ${String(selected.length)} of ${String(total)} events${queryPart} · bytes [${String(offset)}, ${String(window.end)}) of ${String(totalBytes)}${nextPart}\n\n`
+	return {
+		text: header + window.text,
+		offset,
+		totalBytes,
+		...(nextOffset === undefined ? {} : { nextOffset }),
+		total,
+		matched: selected.length,
+		view,
+	}
 }
 
 /**
@@ -460,7 +507,7 @@ export function registerTools(ctx: Context, cfg: Config): boolean {
 				text: {
 					type: 'string',
 					description:
-						'Complete replacement notebook text. Omit to read the notebook. Pass an empty string to clear it.',
+						'Complete replacement notebook text. Omit to read the notebook; pass an empty string to clear it.',
 				},
 			},
 			output: {
@@ -597,19 +644,29 @@ export function registerTools(ctx: Context, cfg: Config): boolean {
 		defineTool({
 			name: CONTEXT_HISTORY_TOOL,
 			description:
-				'Read or search this session\'s raw transcript in the event log. Returns stable `seq` ids, marks rollover/compaction boundaries, and can narrow to one kind of event with `scope`. With `query` it returns the newest matches as snippets around the hit, so use that first when you are looking for a specific phrase, error text, path, or value; use `from`/`to` when you know where in the log to look. Use this whenever a summary, notebook entry, or your own recollection is not enough and you need what was actually said.',
+				'Read or search this session\'s transcript in the event log, including events no longer visible in the model\'s context. Results carry stable `seq` ids and mark rollover/compaction boundaries. Use this when a summary, notebook entry, or your own recollection is not enough to recover what was actually said.',
 			parameters: {
 				from: { type: 'integer', description: 'Inclusive starting seq. Defaults to the start of the log.' },
 				to: { type: 'integer', description: 'Inclusive ending seq. Defaults to the newest event.' },
-				raw: { type: 'boolean', description: 'Return raw event JSON instead of compact summaries.' },
+				view: {
+					type: 'string',
+					enum: [...HISTORY_VIEWS],
+					description:
+						'What to render: `summary` (default) is a compact per-event index — a truncated summary, or a hit snippet when `query` is set; `text` is the complete extracted transcript; `raw` is the complete event data as JSON. `text` and `raw` are not truncated.',
+				},
+				offset: {
+					type: 'integer',
+					description:
+						'UTF-8 byte offset into the complete rendered result; default 0. A page\'s text is a one-line header plus the slice at this offset; the header is not part of the offset range. Pass the previous result\'s `nextOffset` here with the same arguments to continue; concatenating the slice bodies recovers the complete result.',
+				},
 				query: {
 					type: 'string',
 					description:
-						'Literal text to find (case-insensitive unless `caseSensitive`). Returns the newest matching events as snippets around the hit. Omit to read the range instead. Combine with `from`/`to` to search inside one span.',
+						'Literal text to filter events by, matched against the full extracted transcript text. Omit or pass an empty string to read the range.',
 				},
 				caseSensitive: {
 					type: 'boolean',
-					description: 'Match case-sensitively. Default false.',
+					description: 'Match `query` case-sensitively. Default false.',
 				},
 				scope: {
 					type: 'string',
@@ -623,21 +680,13 @@ export function registerTools(ctx: Context, cfg: Config): boolean {
 					type: 'object',
 					additionalProperties: false,
 					properties: {
-						entries: {
-							type: 'array',
-							required: true,
-							items: {
-								type: 'object',
-								additionalProperties: false,
-								properties: {
-									seq: { type: 'integer', required: true },
-									type: { type: 'string', required: true },
-									summary: { type: 'string', required: true },
-								},
-							},
-						},
 						text: { type: 'string', required: true },
+						offset: { type: 'integer', required: true },
+						totalBytes: { type: 'integer', required: true },
+						nextOffset: { type: 'integer' },
 						total: { type: 'integer', required: true },
+						matched: { type: 'integer', required: true },
+						view: { type: 'string', enum: [...HISTORY_VIEWS], required: true },
 					},
 				},
 				render: (_args, value) => [{ type: 'text', text: value.text }],
@@ -649,12 +698,13 @@ export function registerTools(ctx: Context, cfg: Config): boolean {
 				if (args.from !== undefined && args.to !== undefined && args.from > args.to) {
 					throw new Error(`context_history: from (${String(args.from)}) must not exceed to (${String(args.to)})`)
 				}
-				const transcript = readHistory(
+				return readHistory(
 					session,
 					{
 						...(args.from === undefined ? {} : { from: args.from }),
 						...(args.to === undefined ? {} : { to: args.to }),
-						...(args.raw === undefined ? {} : { raw: args.raw }),
+						...(args.view === undefined ? {} : { view: args.view }),
+						...(args.offset === undefined ? {} : { offset: args.offset }),
 						...(args.query === undefined ? {} : { query: args.query }),
 						...(args.caseSensitive === undefined ? {} : { caseSensitive: args.caseSensitive }),
 						...(args.scope === undefined ? {} : { scope: args.scope }),
@@ -662,17 +712,6 @@ export function registerTools(ctx: Context, cfg: Config): boolean {
 					cfg,
 					run.signal,
 				)
-				const entries: HistoryEntry[] = []
-				for (const line of transcript.lines) {
-					const newline = line.indexOf('\n')
-					const head = newline === -1 ? line : line.slice(0, newline)
-					const body = newline === -1 ? '' : line.slice(newline + 1)
-					if (!head.startsWith('#')) continue
-					const [seqText, typeText] = head.slice(1).split(' ', 2)
-					if (seqText === undefined || typeText === undefined) continue
-					entries.push({ seq: Number(seqText), type: typeText, summary: body })
-				}
-				return { entries, text: transcript.text, total: transcript.total }
 			},
 		}),
 	)

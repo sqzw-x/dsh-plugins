@@ -61,8 +61,10 @@ and the run must be preceded by `npx tsdown`.
    `provider: "dsh-notes-context"`, `model: "static-rollover"`, and **no**
    `llmStreamCall` and **no** `usage` — that absence is the zero-LLM claim.
 6. A fresh session's first notebook write reports `Notebook revision 1`.
-7. `context_history` returns the whole raw transcript including shadowed events;
-   `{ query: ... }` finds a phrase inside one, with the hit visible in the snippet.
+7. `context_history` with `view: "text"` pages through the whole raw transcript including
+   shadowed events: concatenating the pages via `nextOffset` is exact (and pages cut in
+   UTF-8 byte offsets). `{ query: ... }` finds a phrase inside one with the hit visible in
+   the snippet; adding `view: "text"` or `"raw"` returns matching events in full.
 
 Session logs live at
 `$DSH_HOME/sessions/--<escaped-cwd>--/<sessionId>/session.v4.jsonl.zstd`
