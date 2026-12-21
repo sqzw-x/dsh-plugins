@@ -17,12 +17,12 @@ function makeHost(options = {}) {
   host.publishList({
     's-current': currentRow('当前这个对话'),
     's-other': row('别的对话'),
-    's-sub': row('子代理步骤', { origin: 'subagent' })
+    's-sub': row('子代理步骤', { origin: 'subagent' }),
   })
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: false, pendingInteraction: undefined },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   return host
 }
@@ -49,7 +49,7 @@ test('0.2.3+ 宿主：状态表是独立的 uiSession.sessionStatus 服务，不
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: true, pendingInteraction: wait('approval:split-status') },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   assert.equal(host.notifications().length, 1)
 })
@@ -60,7 +60,7 @@ test('0.2.2 宿主：状态表还是 uiSession 上的字段，照常绑定', () 
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: true, pendingInteraction: wait('approval:legacy-status') },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   assert.equal(host.notifications().length, 1)
 })
@@ -70,7 +70,7 @@ test('非当前会话的等待：窗口有焦点也弹', () => {
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: true, pendingInteraction: wait('approval:1') },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   assert.equal(host.notifications().length, 1)
   assert.equal(host.last().title, 'DSH · 需要你')
@@ -83,7 +83,7 @@ test('当前会话：有焦点不弹，失焦事件后补弹', () => {
   host.publishStatus({
     's-current': { running: true, pendingInteraction: wait('approval:cur', 'question', 's-current') },
     's-other': { running: false, pendingInteraction: undefined },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   assert.equal(host.notifications().length, 0, '有焦点时不该打扰')
 
@@ -98,7 +98,7 @@ test('窗口重新聚焦后，页面隐藏事件也能补弹', () => {
   host.publishStatus({
     's-current': { running: true, pendingInteraction: wait('approval:cur', 'plan-review', 's-current') },
     's-other': { running: false, pendingInteraction: undefined },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   assert.equal(host.notifications().length, 0)
   host.setFocus(false)
@@ -111,7 +111,7 @@ test('子代理会话：两个维度都不弹', () => {
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: false, pendingInteraction: undefined },
-    's-sub': { running: true, pendingInteraction: wait('approval:sub', 'approval', 's-sub') }
+    's-sub': { running: true, pendingInteraction: wait('approval:sub', 'approval', 's-sub') },
   })
   assert.equal(host.notifications().length, 0)
 })
@@ -121,7 +121,7 @@ test('点击通知：抬窗 + 切到该会话 + 关掉通知', () => {
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: true, pendingInteraction: wait('approval:click') },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   const notification = host.last()
   notification.onclick()
@@ -141,7 +141,7 @@ test('点击通知：导航服务是带 this 的原型方法，调用时不能�
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: true, pendingInteraction: wait('approval:receiver') },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   host.last().onclick()
   assert.deepEqual(host.opened, ['s-other'], 'uiWorkspace 实例收到了导航请求')
@@ -153,7 +153,7 @@ test('点击通知：宿主只提供旧的 sessions.open 时也走通', () => {
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: true, pendingInteraction: wait('approval:legacy') },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   host.last().onclick()
   assert.deepEqual(host.opened, ['s-other'])
@@ -165,7 +165,7 @@ test('导航抛错：记账、仍然关掉通知，不把点击整个吞掉', ()
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: true, pendingInteraction: wait('approval:boom') },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   const notification = host.last()
   notification.onclick()
@@ -179,7 +179,7 @@ test('宿主没有导航服务：点击只抬窗，debug() 说明原因', () => 
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: true, pendingInteraction: wait('approval:nowhere') },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   const notification = host.last()
   notification.onclick()
@@ -201,7 +201,7 @@ test('浏览器环境不发深链', () => {
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: true, pendingInteraction: wait('approval:web') },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   host.last().onclick()
   assert.equal(host.iframes.length, 0)
@@ -213,7 +213,7 @@ test('手动切回窗口：当前会话的通知自动消除', () => {
   host.publishStatus({
     's-current': { running: true, pendingInteraction: wait('approval:cur', 'question', 's-current') },
     's-other': { running: false, pendingInteraction: undefined },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   host.setFocus(false)
   host.fireWindow('blur')
@@ -236,7 +236,7 @@ test('手动切回会话：切到哪个会话就消掉哪个的通知', () => {
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: true, pendingInteraction: wait('approval:other') },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   const notification = host.last()
   assert.equal(notification.options.tag, 'dsh-focus-notify:s-other', '别的会话的等待')
@@ -256,7 +256,7 @@ test('窗口失焦时切到某个会话，不该顺手消掉它的通知', () =>
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: true, pendingInteraction: wait('approval:blurred') },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   host.switchTo('s-other')
   assert.equal(host.last().closed, false, '人不在窗口前，通知还得留着')
@@ -268,7 +268,7 @@ test('关掉总开关后切回会话：不弹也不残留', () => {
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: true, pendingInteraction: wait('approval:off') },
-    's-sub': { running: false, pendingInteraction: undefined }
+    's-sub': { running: false, pendingInteraction: undefined },
   })
   assert.equal(host.notifications().length, 0)
   host.switchTo('s-other')
@@ -290,11 +290,11 @@ test('卸载：退订、摘掉运行时 API、不再弹、清掉自己的定时�
   assert.equal(host.api, undefined, 'window.__dshFocusNotify 应当被摘掉')
   assert.ok(
     host.clearedTimeouts.includes(permissionPrompt),
-    '卸载时要真的 clearTimeout 掉权限提示，而不是让 disposer 抛错再被兜住'
+    '卸载时要真的 clearTimeout 掉权限提示，而不是让 disposer 抛错再被兜住',
   )
   assert.deepEqual(host.clearedIntervals, host.intervals, '重绑轮询也要停掉')
   host.publishStatus({
-    's-other': { running: true, pendingInteraction: wait('approval:late') }
+    's-other': { running: true, pendingInteraction: wait('approval:late') },
   })
   assert.equal(host.notifications().length, 0)
 })

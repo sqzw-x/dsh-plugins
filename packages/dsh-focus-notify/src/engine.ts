@@ -92,9 +92,9 @@ const COPY = {
     kind: {
       approval: '审批请求',
       'plan-review': '方案待确认',
-      question: '提问'
+      question: '提问',
     } as Record<string, string>,
-    kindDefault: '需要操作'
+    kindDefault: '需要操作',
   },
   en: {
     waitTitle: 'DSH · You are needed',
@@ -104,10 +104,10 @@ const COPY = {
     kind: {
       approval: 'approval request',
       'plan-review': 'plan review',
-      question: 'question'
+      question: 'question',
     } as Record<string, string>,
-    kindDefault: 'action needed'
-  }
+    kindDefault: 'action needed',
+  },
 } as const
 
 /** Two host views of the same completion can land in one tick; collapse them. */
@@ -294,7 +294,7 @@ export class AlertEngine {
       trackedSessions: [...this.statuses.keys()],
       openWaits: [...this.pending].map(([sessionId, p]) => ({ sessionId, key: p.key, kind: p.kind })),
       deliveredKeys: [...this.delivered],
-      subagentSessions: [...this.subagents]
+      subagentSessions: [...this.subagents],
     }
   }
 
@@ -304,7 +304,10 @@ export class AlertEngine {
   }
 
   private label(sessionId: SessionId): string {
-    return this.labels.get(sessionId) ?? (sessionId === this.currentId ? COPY[this.deps.language()].current : String(sessionId))
+    return (
+      this.labels.get(sessionId) ??
+      (sessionId === this.currentId ? COPY[this.deps.language()].current : String(sessionId))
+    )
   }
 
   private waitAlert(sessionId: SessionId, pending: PendingInteraction): Alert {
@@ -315,7 +318,7 @@ export class AlertEngine {
       sessionId,
       title: copy.waitTitle,
       body: `${this.label(sessionId)} · ${what}`,
-      tag: `dsh-focus-notify:${sessionId}`
+      tag: `dsh-focus-notify:${sessionId}`,
     }
   }
 
@@ -326,7 +329,7 @@ export class AlertEngine {
       sessionId,
       title: copy.doneTitle,
       body: `${this.label(sessionId)} · ${copy.doneBody}`,
-      tag: `dsh-focus-notify:${sessionId}`
+      tag: `dsh-focus-notify:${sessionId}`,
     }
   }
 

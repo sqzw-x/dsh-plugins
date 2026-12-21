@@ -132,7 +132,7 @@ export async function readParentListing(
 ): Promise<FileReferenceCandidate[]> {
   signal.throwIfAborted()
   const excluded = new Set(options.excludedDirectories)
-  if (listing.directory.split('/').some(segment => segment !== '' && excluded.has(segment))) return []
+  if (listing.directory.split('/').some((segment) => segment !== '' && excluded.has(segment))) return []
 
   const root = resolve(rawRoot)
   const absolute = await resolveListedDirectory(root, listing.directory.split('/').filter(Boolean), signal)
@@ -212,12 +212,14 @@ function rankCandidates(
     const score = scoreCandidate(candidate, query)
     if (score !== undefined) ranked.push({ candidate, score })
   }
-  ranked.sort((left, right) =>
-    right.score - left.score
-    || kindRank(left.candidate.kind) - kindRank(right.candidate.kind)
-    || (query === '' ? 0 : left.candidate.path.length - right.candidate.path.length)
-    || compareText(left.candidate.path, right.candidate.path))
-  return ranked.slice(0, Math.max(0, limit)).map(entry => entry.candidate)
+  ranked.sort(
+    (left, right) =>
+      right.score - left.score ||
+      kindRank(left.candidate.kind) - kindRank(right.candidate.kind) ||
+      (query === '' ? 0 : left.candidate.path.length - right.candidate.path.length) ||
+      compareText(left.candidate.path, right.candidate.path),
+  )
+  return ranked.slice(0, Math.max(0, limit)).map((entry) => entry.candidate)
 }
 
 function scoreCandidate(candidate: FileReferenceCandidate, query: string): number | undefined {

@@ -5,5 +5,5 @@ import { pluginBuild } from 'dsh-plugin-toolkit/tsdown'
 // start a gateway themselves), and the Web settings page.
 export default pluginBuild({
   id: 'dsh-lan-link',
-  extraEntries: [{ entry: { gateway: 'src/gateway.ts' }, dts: true, platform: 'node' }]
+  extraEntries: [{ entry: { gateway: 'src/gateway.ts' }, dts: true, platform: 'node' }],
 })

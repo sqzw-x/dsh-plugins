@@ -25,7 +25,7 @@ upstream.on('upgrade', (request, socket) => {
   socket.on('error', () => {})
   socket.write(
     'HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\n' +
-      'sec-websocket-accept: test\r\n\r\n'
+      'sec-websocket-accept: test\r\n\r\n',
   )
 })
 await new Promise((resolve) => upstream.listen(0, '127.0.0.1', resolve))
@@ -35,7 +35,7 @@ const gateway = startLanGateway({
   listenPort: 0,
   upstreamHost: '127.0.0.1',
   upstreamPort: upstream.address().port,
-  log: () => {}
+  log: () => {},
 })
 const { port } = await gateway.ready
 
@@ -53,8 +53,8 @@ await new Promise((resolve, reject) => {
         'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',
         'Sec-WebSocket-Version: 13',
         '',
-        ''
-      ].join('\r\n')
+        '',
+      ].join('\r\n'),
     )
   })
 })

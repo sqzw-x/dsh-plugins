@@ -25,7 +25,15 @@ import type { PromptStore } from './store.ts'
 /** One warning the editor shows above the preview. */
 export interface PreviewWarning {
   /** Stable machine code the client localizes. */
-  code: 'hidden' | 'duplicate' | 'unknown-variable' | 'oversize' | 'empty' | 'store-error' | 'render-error' | 'preview-partial'
+  code:
+    | 'hidden'
+    | 'duplicate'
+    | 'unknown-variable'
+    | 'oversize'
+    | 'empty'
+    | 'store-error'
+    | 'render-error'
+    | 'preview-partial'
   /** The section the warning is about, when it is about one. */
   sectionId?: string
   /** Values the client interpolates into its own localized copy. */
@@ -234,7 +242,7 @@ export async function buildPreview(host: PreviewHost): Promise<PreviewResult> {
     return {
       name: section.name,
       index,
-      ...order === undefined ? {} : { order },
+      ...(order === undefined ? {} : { order }),
       bytes: Buffer.byteLength(section.text, 'utf8'),
       ours,
       text: section.text,
@@ -247,7 +255,8 @@ export async function buildPreview(host: PreviewHost): Promise<PreviewResult> {
   if (complete) {
     warnings.push({
       code: 'hidden',
-      message: 'The active agent preset replaces the whole system prompt with a single section, so these sections are not sent.',
+      message:
+        'The active agent preset replaces the whole system prompt with a single section, so these sections are not sent.',
     })
   } else {
     const present = new Set(sections.map((section) => section.name))
@@ -294,6 +303,6 @@ export async function buildPreview(host: PreviewHost): Promise<PreviewResult> {
     variables: Object.keys(assembly.variables),
     warnings,
     complete,
-    ...renderError === undefined ? {} : { renderError },
+    ...(renderError === undefined ? {} : { renderError }),
   }
 }

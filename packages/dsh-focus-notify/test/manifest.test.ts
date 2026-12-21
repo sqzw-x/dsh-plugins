@@ -44,7 +44,7 @@ test('客户端声明：web 平台、声明注入的宿主包、入口指向构�
   for (const name of [
     '@deepseek-ai/dsh-client-ui-session',
     '@deepseek-ai/dsh-client-ui-session-status',
-    '@deepseek-ai/dsh-client-ui-workspace'
+    '@deepseek-ai/dsh-client-ui-workspace',
   ]) {
     assert.ok(pkg.dsh.client.inject.includes(name), `dsh.client.inject 要带上 ${name}`)
   }

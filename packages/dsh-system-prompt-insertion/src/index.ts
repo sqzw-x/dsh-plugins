@@ -70,11 +70,12 @@ export interface Config {
 
 /** Schema for {@link Config}. */
 export const Config: Schema<Config> = Schema.object({
-  enabled: Schema.boolean().default(true)
-    .description('Add the stored text to the system prompt as sections.'),
-  storeFile: Schema.string().default('')
+  enabled: Schema.boolean().default(true).description('Add the stored text to the system prompt as sections.'),
+  storeFile: Schema.string()
+    .default('')
     .description('Path of the state file. Empty uses $DSH_HOME/system-prompt-insertion.json.'),
-  maxSectionBytes: Schema.number().default(8192)
+  maxSectionBytes: Schema.number()
+    .default(8192)
     .description('Soft per-section size cap the editor reports; nothing is truncated.'),
 })
 
@@ -96,9 +97,8 @@ export function resolveOptions(config: Config): ResolvedOptions {
   const configured = config.storeFile.trim()
   return {
     storeFile: configured === '' ? dshHomePath('system-prompt-insertion.json') : expandHomePath(configured),
-    maxSectionBytes: Number.isFinite(config.maxSectionBytes) && config.maxSectionBytes > 0
-      ? config.maxSectionBytes
-      : 8192,
+    maxSectionBytes:
+      Number.isFinite(config.maxSectionBytes) && config.maxSectionBytes > 0 ? config.maxSectionBytes : 8192,
   }
 }
 
@@ -132,9 +132,13 @@ export function apply(ctx: Context, config: Config): void {
         timer = undefined
         try {
           registrar.sync()
-          logger.info(`system-prompt-insertion: reloaded ${registrar.registeredNames().length} section(s) after a file change`)
+          logger.info(
+            `system-prompt-insertion: reloaded ${registrar.registeredNames().length} section(s) after a file change`,
+          )
         } catch (error) {
-          logger.warn(`system-prompt-insertion: reload failed: ${error instanceof Error ? error.message : String(error)}`)
+          logger.warn(
+            `system-prompt-insertion: reload failed: ${error instanceof Error ? error.message : String(error)}`,
+          )
         }
       }, WATCH_DEBOUNCE_MS)
       timer.unref?.()

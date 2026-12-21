@@ -20,7 +20,10 @@
 
 ```sh
 pnpm install
-pnpm verify                              # 全量 typecheck + test
+pnpm verify                              # 全量 typecheck + lint + format 检查 + test
+pnpm lint                                # 全仓 type-aware Oxlint（含弃用 API 检查）
+pnpm fmt:check                           # 全仓 Oxfmt 格式检查
+pnpm fmt                                 # 用 Oxfmt 格式化全仓 TS
 pnpm --filter dsh-notes-context verify   # 只跑一个包（包名，不是目录名）
 pnpm build                               # 构建全部（TS 包）
 ```
@@ -40,6 +43,7 @@ pnpm build                               # 构建全部（TS 包）
 8. **不新增第三个 workflow 文件。** CI 与发布各一个，按需改那一个。
 9. **发布相关（trusted publishing 绑定、远程仓库设置）属于手工步骤**，代码里不要试图自动化。
 10. **及时提交。** 开发时酌情及时提交，无需请示。
+11. **过 Oxc 检查。** `pnpm verify` 包含 `pnpm lint` 与 `pnpm fmt:check`；格式化用 `pnpm fmt`。`typescript/no-deprecated` 是 type-aware 的 error；确需兼容旧宿主时，用带理由的行内 `oxlint-disable-next-line` 豁免。
 
 ## 产物契约（CI 会验）
 

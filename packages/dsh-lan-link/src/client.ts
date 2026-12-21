@@ -112,7 +112,13 @@ interface Snapshot {
     notes: string[]
     error?: string
   }
-  config: { writeFile: boolean; fileName: string; fileNameIsExplicit: boolean; intervalMs: number; gateway: GatewayConfig }
+  config: {
+    writeFile: boolean
+    fileName: string
+    fileNameIsExplicit: boolean
+    intervalMs: number
+    gateway: GatewayConfig
+  }
   writtenAt?: string
   editable: boolean
   readOnlyReason?: 'no-entry' | 'no-editor'
@@ -146,7 +152,10 @@ function format(template: string, values: Record<string, string>): string {
 
 /** Split a textarea into trimmed, non-empty lines. */
 function lines(text: string): string[] {
-  return text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '')
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
 }
 
 /** The form state for one payload. */
@@ -159,7 +168,7 @@ function draftOf(snapshot: Snapshot | undefined): Draft | undefined {
     listenHost: gateway.listenHost,
     listenPort: String(gateway.listenPort),
     allowLoopback: gateway.allowLoopback,
-    allowCidrs: gateway.allowCidrs.join('\n')
+    allowCidrs: gateway.allowCidrs.join('\n'),
   }
 }
 
@@ -167,12 +176,14 @@ function draftOf(snapshot: Snapshot | undefined): Draft | undefined {
 function isDirty(draft: Draft | undefined, snapshot: Snapshot | undefined): boolean {
   if (draft === undefined || snapshot === undefined) return false
   const gateway = snapshot.config.gateway
-  return draft.writeFile !== snapshot.config.writeFile ||
+  return (
+    draft.writeFile !== snapshot.config.writeFile ||
     draft.enabled !== gateway.enabled ||
     draft.listenHost !== gateway.listenHost ||
     draft.listenPort !== String(gateway.listenPort) ||
     draft.allowLoopback !== gateway.allowLoopback ||
     lines(draft.allowCidrs).join(',') !== gateway.allowCidrs.join(',')
+  )
 }
 
 /** Client-side validation, mirroring the host's rules closely enough to help. */
@@ -210,7 +221,7 @@ function errorMessage(body: Record<string, unknown>, fallback: string): string {
   const field = body.error
   if (field === null || typeof field !== 'object') return fallback
   const detail = field as { message?: unknown; issues?: unknown }
-  const issues = Array.isArray(detail.issues) ? detail.issues as FieldIssue[] : []
+  const issues = Array.isArray(detail.issues) ? (detail.issues as FieldIssue[]) : []
   if (issues.length > 0) return issues.map((issue) => issue.message).join('; ')
   return typeof detail.message === 'string' && detail.message !== '' ? detail.message : fallback
 }
@@ -337,46 +348,64 @@ export const PANEL_CSS = `
 `
 
 /** The small switch control the shell uses (36×20, `role="switch"`). */
-function Switch(props: { checked: boolean; label: string; disabled?: boolean; onChange: (next: boolean) => void }): unknown {
-  return h('button', {
-    type: 'button',
-    className: 'll-switch',
-    role: 'switch',
-    'aria-checked': props.checked ? 'true' : 'false',
-    'aria-label': props.label,
-    disabled: props.disabled === true,
-    onClick: () => props.onChange(!props.checked)
-  }, h('span', { className: 'll-switch-thumb' }))
+function Switch(props: {
+  checked: boolean
+  label: string
+  disabled?: boolean
+  onChange: (next: boolean) => void
+}): unknown {
+  return h(
+    'button',
+    {
+      type: 'button',
+      className: 'll-switch',
+      role: 'switch',
+      'aria-checked': props.checked ? 'true' : 'false',
+      'aria-label': props.label,
+      disabled: props.disabled === true,
+      onClick: () => props.onChange(!props.checked),
+    },
+    h('span', { className: 'll-switch-thumb' }),
+  )
 }
 
 /** A copy-to-clipboard button that degrades to a notification. */
-function CopyButton(props: { value: string; t: (key: string) => string; onCopied: (message: string) => void }): unknown {
-  return h('button', {
-    type: 'button',
-    className: 'll-btn ll-btn--sm ll-btn--outline',
-    onClick: () => {
-      const clipboard = (globalThis as { navigator?: { clipboard?: { writeText(text: string): Promise<void> } } }).navigator?.clipboard
-      if (clipboard === undefined) {
-        props.onCopied(props.t('copyFailed'))
-        return
-      }
-      clipboard.writeText(props.value).then(
-        () => props.onCopied(props.t('copied')),
-        () => props.onCopied(props.t('copyFailed'))
-      )
-    }
-  }, props.t('copy'))
+function CopyButton(props: {
+  value: string
+  t: (key: string) => string
+  onCopied: (message: string) => void
+}): unknown {
+  return h(
+    'button',
+    {
+      type: 'button',
+      className: 'll-btn ll-btn--sm ll-btn--outline',
+      onClick: () => {
+        const clipboard = (globalThis as { navigator?: { clipboard?: { writeText(text: string): Promise<void> } } })
+          .navigator?.clipboard
+        if (clipboard === undefined) {
+          props.onCopied(props.t('copyFailed'))
+          return
+        }
+        clipboard.writeText(props.value).then(
+          () => props.onCopied(props.t('copied')),
+          () => props.onCopied(props.t('copyFailed')),
+        )
+      },
+    },
+    props.t('copy'),
+  )
 }
 
 /** One labelled form field. */
 function Field(props: { id: string; label: string; hint?: string; error?: string; children: unknown }): unknown {
-  return h('div', { className: 'll-field' },
-    h('div', { className: 'll-field-head' },
-      h('label', { className: 'll-label', htmlFor: props.id }, props.label)
-    ),
+  return h(
+    'div',
+    { className: 'll-field' },
+    h('div', { className: 'll-field-head' }, h('label', { className: 'll-label', htmlFor: props.id }, props.label)),
     props.children,
     props.hint === undefined ? null : h('p', { className: 'll-hint', id: `${props.id}-hint` }, props.hint),
-    props.error === undefined ? null : h('p', { className: 'll-error', role: 'alert' }, props.error)
+    props.error === undefined ? null : h('p', { className: 'll-error', role: 'alert' }, props.error),
   )
 }
 
@@ -395,57 +424,136 @@ function StatusSection(props: {
 }): unknown {
   const { snapshot, t } = props
   const gateway = snapshot.gateway
-  const tone = gateway.error !== undefined ? 'error' : gateway.listening ? 'ok' : gateway.configured ? 'warn' : undefined
-  const gatewayLabel = gateway.error !== undefined
-    ? t('gatewayOff')
-    : gateway.listening ? t('gatewayOn') : gateway.configured ? t('gatewayOff') : t('gatewayDisabled')
+  const tone =
+    gateway.error !== undefined ? 'error' : gateway.listening ? 'ok' : gateway.configured ? 'warn' : undefined
+  const gatewayLabel =
+    gateway.error !== undefined
+      ? t('gatewayOff')
+      : gateway.listening
+        ? t('gatewayOn')
+        : gateway.configured
+          ? t('gatewayOff')
+          : t('gatewayDisabled')
   const links: Array<{ key: string; label: string; url: string }> = []
-  if (snapshot.links.loopback !== undefined) links.push({ key: 'loopback', label: '127.0.0.1', url: snapshot.links.loopback })
+  if (snapshot.links.loopback !== undefined)
+    links.push({ key: 'loopback', label: '127.0.0.1', url: snapshot.links.loopback })
   for (const entry of snapshot.links.lan) links.push({ key: entry.iface, label: entry.iface, url: entry.url })
   for (const url of gateway.urls) links.push({ key: `gw-${url}`, label: 'gateway', url })
 
-  return h('section', { className: 'll-section' },
-    h('div', { className: 'll-section-head' },
+  return h(
+    'section',
+    { className: 'll-section' },
+    h(
+      'div',
+      { className: 'll-section-head' },
       h('h2', { className: 'll-section-title' }, t('statusTitle')),
-      h('span', { className: 'll-badge', 'data-tone': tone }, gatewayLabel)
+      h('span', { className: 'll-badge', 'data-tone': tone }, gatewayLabel),
     ),
-    h('div', { className: 'll-card' },
-      h('dl', { className: 'll-rows' },
-        h('div', { className: 'll-row' }, h('dt', null, t('upstream')), h('dd', null, snapshot.upstreamPort === undefined ? '—' : String(snapshot.upstreamPort))),
-        h('div', { className: 'll-row' }, h('dt', null, t('boundPort')), h('dd', null, gateway.boundPort === undefined ? '—' : String(gateway.boundPort))),
-        h('div', { className: 'll-row' }, h('dt', null, t('sessionMinted')), h('dd', null,
-          h('span', { className: 'll-badge', 'data-tone': gateway.sessionMinted === undefined ? undefined : gateway.sessionMinted ? 'ok' : 'warn' },
-            gateway.sessionMinted === true ? t('sessionMinted') : t('sessionPending')))),
-        h('div', { className: 'll-row' }, h('dt', null, t('profileLabel')), h('dd', null, snapshot.profile.name ?? '—')),
-        h('div', { className: 'll-row' }, h('dt', null, t('fileLabel')), h('dd', null,
-          snapshot.config.writeFile
-            ? h('code', { title: snapshot.file }, snapshot.displayFile)
-            : t('fileOff'))),
+    h(
+      'div',
+      { className: 'll-card' },
+      h(
+        'dl',
+        { className: 'll-rows' },
+        h(
+          'div',
+          { className: 'll-row' },
+          h('dt', null, t('upstream')),
+          h('dd', null, snapshot.upstreamPort === undefined ? '—' : String(snapshot.upstreamPort)),
+        ),
+        h(
+          'div',
+          { className: 'll-row' },
+          h('dt', null, t('boundPort')),
+          h('dd', null, gateway.boundPort === undefined ? '—' : String(gateway.boundPort)),
+        ),
+        h(
+          'div',
+          { className: 'll-row' },
+          h('dt', null, t('sessionMinted')),
+          h(
+            'dd',
+            null,
+            h(
+              'span',
+              {
+                className: 'll-badge',
+                'data-tone': gateway.sessionMinted === undefined ? undefined : gateway.sessionMinted ? 'ok' : 'warn',
+              },
+              gateway.sessionMinted === true ? t('sessionMinted') : t('sessionPending'),
+            ),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'll-row' },
+          h('dt', null, t('profileLabel')),
+          h('dd', null, snapshot.profile.name ?? '—'),
+        ),
+        h(
+          'div',
+          { className: 'll-row' },
+          h('dt', null, t('fileLabel')),
+          h(
+            'dd',
+            null,
+            snapshot.config.writeFile ? h('code', { title: snapshot.file }, snapshot.displayFile) : t('fileOff'),
+          ),
+        ),
         snapshot.config.writeFile
-          ? h('div', { className: 'll-row' }, h('dt', null, null), h('dd', null, snapshot.writtenAt === undefined ? t('never') : snapshot.writtenAt))
-          : null
+          ? h(
+              'div',
+              { className: 'll-row' },
+              h('dt', null, null),
+              h('dd', null, snapshot.writtenAt === undefined ? t('never') : snapshot.writtenAt),
+            )
+          : null,
       ),
       gateway.error === undefined ? null : h('p', { className: 'll-error', role: 'alert' }, gateway.error),
-      gateway.notes.length === 0 ? null : h('ul', { className: 'll-notes' }, ...gateway.notes.map((line, index) => h('li', { key: `note-${String(index)}` }, line)))
+      gateway.notes.length === 0
+        ? null
+        : h(
+            'ul',
+            { className: 'll-notes' },
+            ...gateway.notes.map((line, index) => h('li', { key: `note-${String(index)}` }, line)),
+          ),
     ),
-    h('div', { className: 'll-section-head' },
+    h(
+      'div',
+      { className: 'll-section-head' },
       h('h2', { className: 'll-section-title' }, t('linksTitle')),
       links.some((link) => link.url.includes('token='))
-        ? h('button', {
-            type: 'button',
-            className: 'll-btn ll-btn--sm ll-btn--outline',
-            onClick: props.onToggleReveal,
-            'aria-pressed': props.revealed ? 'true' : 'false'
-          }, props.revealed ? t('hideTokens') : t('showTokens'))
-        : null
+        ? h(
+            'button',
+            {
+              type: 'button',
+              className: 'll-btn ll-btn--sm ll-btn--outline',
+              onClick: props.onToggleReveal,
+              'aria-pressed': props.revealed ? 'true' : 'false',
+            },
+            props.revealed ? t('hideTokens') : t('showTokens'),
+          )
+        : null,
     ),
     links.length === 0
       ? h('p', { className: 'll-hint' }, t('linksEmpty'))
-      : h('ul', { className: 'll-links' }, ...links.map((link) => h('li', { key: link.key, className: 'll-link' },
-          h('code', { title: props.revealed ? link.url : t('tokenHiddenHint') }, props.revealed ? link.url : maskedUrl(link.url)),
-          h(CopyButton, { value: link.url, t, onCopied: props.onCopied })
-        ))),
-    h('p', { className: 'll-hint' }, t('tokenHint'))
+      : h(
+          'ul',
+          { className: 'll-links' },
+          ...links.map((link) =>
+            h(
+              'li',
+              { key: link.key, className: 'll-link' },
+              h(
+                'code',
+                { title: props.revealed ? link.url : t('tokenHiddenHint') },
+                props.revealed ? link.url : maskedUrl(link.url),
+              ),
+              h(CopyButton, { value: link.url, t, onCopied: props.onCopied }),
+            ),
+          ),
+        ),
+    h('p', { className: 'll-hint' }, t('tokenHint')),
   )
 }
 
@@ -460,33 +568,49 @@ function FormSection(props: {
 }): unknown {
   const { draft, t, snapshot } = props
   const set = (patch: Partial<Draft>): void => props.onChange({ ...draft, ...patch })
-  return h('section', { className: 'll-section' },
-    h('div', { className: 'll-section-head' },
+  return h(
+    'section',
+    { className: 'll-section' },
+    h(
+      'div',
+      { className: 'll-section-head' },
       h('h2', { className: 'll-section-title' }, t('formTitle')),
-      h('span', { className: 'll-section-meta' }, snapshot.config.fileNameIsExplicit ? snapshot.displayFile : t('fileLabel'))
+      h(
+        'span',
+        { className: 'll-section-meta' },
+        snapshot.config.fileNameIsExplicit ? snapshot.displayFile : t('fileLabel'),
+      ),
     ),
-    h('div', { className: 'll-form' },
-      h('div', { className: 'll-toggle' },
+    h(
+      'div',
+      { className: 'll-form' },
+      h(
+        'div',
+        { className: 'll-toggle' },
         h(Switch, {
           checked: draft.writeFile,
           label: t('writeFile'),
           disabled: props.disabled,
-          onChange: (next: boolean) => set({ writeFile: next })
+          onChange: (next: boolean) => set({ writeFile: next }),
         }),
         h('span', null, t('writeFile')),
-        h('p', { className: 'll-hint' }, t('writeFileHint'))
+        h('p', { className: 'll-hint' }, t('writeFileHint')),
       ),
-      h('div', { className: 'll-toggle' },
+      h(
+        'div',
+        { className: 'll-toggle' },
         h(Switch, {
           checked: draft.enabled,
           label: t('enabled'),
           disabled: props.disabled,
-          onChange: (next: boolean) => set({ enabled: next })
+          onChange: (next: boolean) => set({ enabled: next }),
         }),
         h('span', null, t('enabled')),
-        h('p', { className: 'll-hint' }, t('enabledHint'))
+        h('p', { className: 'll-hint' }, t('enabledHint')),
       ),
-      h(Field, { id: 'll-host', label: t('listenHost'), hint: t('listenHostHint'), error: props.issues.listenHost },
+      h(
+        Field,
+        { id: 'll-host', label: t('listenHost'), hint: t('listenHostHint'), error: props.issues.listenHost },
         h('input', {
           id: 'll-host',
           className: 'll-input',
@@ -496,9 +620,12 @@ function FormSection(props: {
           spellCheck: false,
           autoComplete: 'off',
           'aria-describedby': 'll-host-hint',
-          onChange: (event: { target: { value: string } }) => set({ listenHost: event.target.value })
-        })),
-      h(Field, { id: 'll-port', label: t('listenPort'), hint: t('listenPortHint'), error: props.issues.listenPort },
+          onChange: (event: { target: { value: string } }) => set({ listenHost: event.target.value }),
+        }),
+      ),
+      h(
+        Field,
+        { id: 'll-port', label: t('listenPort'), hint: t('listenPortHint'), error: props.issues.listenPort },
         h('input', {
           id: 'll-port',
           className: 'll-input',
@@ -509,18 +636,23 @@ function FormSection(props: {
           value: draft.listenPort,
           disabled: props.disabled,
           'aria-describedby': 'll-port-hint',
-          onChange: (event: { target: { value: string } }) => set({ listenPort: event.target.value })
-        })),
-      h('div', { className: 'll-toggle' },
+          onChange: (event: { target: { value: string } }) => set({ listenPort: event.target.value }),
+        }),
+      ),
+      h(
+        'div',
+        { className: 'll-toggle' },
         h(Switch, {
           checked: draft.allowLoopback,
           label: t('allowLoopback'),
           disabled: props.disabled,
-          onChange: (next: boolean) => set({ allowLoopback: next })
+          onChange: (next: boolean) => set({ allowLoopback: next }),
         }),
-        h('span', null, t('allowLoopback'))
+        h('span', null, t('allowLoopback')),
       ),
-      h(Field, { id: 'll-cidrs', label: t('allowCidrs'), hint: t('allowCidrsHint'), error: props.issues.allowCidrs },
+      h(
+        Field,
+        { id: 'll-cidrs', label: t('allowCidrs'), hint: t('allowCidrsHint'), error: props.issues.allowCidrs },
         h('textarea', {
           id: 'll-cidrs',
           className: 'll-textarea',
@@ -529,10 +661,11 @@ function FormSection(props: {
           disabled: props.disabled,
           spellCheck: false,
           'aria-describedby': 'll-cidrs-hint',
-          onChange: (event: { target: { value: string } }) => set({ allowCidrs: event.target.value })
-        })),
-      h('p', { className: 'll-hint' }, t('security'))
-    )
+          onChange: (event: { target: { value: string } }) => set({ allowCidrs: event.target.value }),
+        }),
+      ),
+      h('p', { className: 'll-hint' }, t('security')),
+    ),
   )
 }
 
@@ -578,7 +711,9 @@ function LanLinkPanel(props: { t: (key: string) => string }): unknown {
   react.useEffect(() => {
     alive.current = true
     void load()
-    const timer = setInterval(() => { void load() }, POLL_MS)
+    const timer = setInterval(() => {
+      void load()
+    }, POLL_MS)
     return () => {
       alive.current = false
       clearInterval(timer)
@@ -606,9 +741,9 @@ function LanLinkPanel(props: { t: (key: string) => string }): unknown {
             listenHost: draft.listenHost.trim(),
             listenPort: Number(draft.listenPort),
             allowLoopback: draft.allowLoopback,
-            allowCidrs: lines(draft.allowCidrs)
-          }
-        })
+            allowCidrs: lines(draft.allowCidrs),
+          },
+        }),
       })
       const body = await readJson(response)
       if (body.ok !== true) {
@@ -621,26 +756,63 @@ function LanLinkPanel(props: { t: (key: string) => string }): unknown {
     }
   }
 
-  const readOnlyText = snapshot === undefined || snapshot.editable
-    ? undefined
-    : snapshot.readOnlyReason === 'no-editor' ? t('readOnlyNoEditor') : t('readOnlyNoEntry')
+  const readOnlyText =
+    snapshot === undefined || snapshot.editable
+      ? undefined
+      : snapshot.readOnlyReason === 'no-editor'
+        ? t('readOnlyNoEditor')
+        : t('readOnlyNoEntry')
 
-  return h('div', { className: 'll-root' },
+  return h(
+    'div',
+    { className: 'll-root' },
     h('style', null, PANEL_CSS),
-    h('div', { className: 'll-scroll' },
-      h('div', { className: 'll-content' },
-        h('header', { className: 'll-head' },
+    h(
+      'div',
+      { className: 'll-scroll' },
+      h(
+        'div',
+        { className: 'll-content' },
+        h(
+          'header',
+          { className: 'll-head' },
           h('h1', { className: 'll-title' }, t('title')),
-          h('p', { className: 'll-subtitle' }, t('description'))
+          h('p', { className: 'll-subtitle' }, t('description')),
         ),
-        error === undefined ? null : h('div', { className: 'll-banner ll-banner--error', role: 'alert' },
-          h('span', { className: 'll-banner-text' }, error),
-          h('button', { type: 'button', className: 'll-btn ll-btn--sm', onClick: () => { void load() } }, t('retry'))),
-        readOnlyText === undefined ? null : h('div', { className: 'll-banner ll-banner--warn', role: 'status' },
-          h('span', { className: 'll-banner-text' }, readOnlyText)),
+        error === undefined
+          ? null
+          : h(
+              'div',
+              { className: 'll-banner ll-banner--error', role: 'alert' },
+              h('span', { className: 'll-banner-text' }, error),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'll-btn ll-btn--sm',
+                  onClick: () => {
+                    void load()
+                  },
+                },
+                t('retry'),
+              ),
+            ),
+        readOnlyText === undefined
+          ? null
+          : h(
+              'div',
+              { className: 'll-banner ll-banner--warn', role: 'status' },
+              h('span', { className: 'll-banner-text' }, readOnlyText),
+            ),
         snapshot === undefined
           ? h('p', { className: 'll-hint' }, t('statusIdle'))
-          : h(StatusSection, { snapshot, t, onCopied: setNotice, revealed, onToggleReveal: () => setRevealed(!revealed) }),
+          : h(StatusSection, {
+              snapshot,
+              t,
+              onCopied: setNotice,
+              revealed,
+              onToggleReveal: () => setRevealed(!revealed),
+            }),
         snapshot === undefined || draft === undefined
           ? null
           : h(FormSection, {
@@ -649,41 +821,81 @@ function LanLinkPanel(props: { t: (key: string) => string }): unknown {
               t,
               disabled: !editable || pending,
               issues,
-              onChange: setDraft
+              onChange: setDraft,
             }),
         draft === undefined
           ? null
-          : h('div', { className: 'll-actions' },
-              h('div', { className: 'll-status', role: 'status' },
-                h('span', { className: 'll-dot', 'data-dirty': dirty || pending ? 'true' : 'false', 'aria-hidden': 'true' }),
-                h('span', null, pending ? t('saving') : notice ?? (dirty ? t('dirty') : t('clean')))),
+          : h(
+              'div',
+              { className: 'll-actions' },
+              h(
+                'div',
+                { className: 'll-status', role: 'status' },
+                h('span', {
+                  className: 'll-dot',
+                  'data-dirty': dirty || pending ? 'true' : 'false',
+                  'aria-hidden': 'true',
+                }),
+                h('span', null, pending ? t('saving') : (notice ?? (dirty ? t('dirty') : t('clean')))),
+              ),
               dirty && !pending
-                ? h('button', { type: 'button', className: 'll-btn', onClick: () => { setDraft(draftOf(snapshot)); setNotice(undefined) } }, t('discard'))
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'll-btn',
+                      onClick: () => {
+                        setDraft(draftOf(snapshot))
+                        setNotice(undefined)
+                      },
+                    },
+                    t('discard'),
+                  )
                 : null,
-              h('button', {
-                type: 'button',
-                className: 'll-btn ll-btn--primary',
-                disabled: !dirty || pending || invalid || !editable,
-                onClick: () => { void save() }
-              }, pending ? t('saving') : t('save')))
-      )
-    )
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'll-btn ll-btn--primary',
+                  disabled: !dirty || pending || invalid || !editable,
+                  onClick: () => {
+                    void save()
+                  },
+                },
+                pending ? t('saving') : t('save'),
+              ),
+            ),
+      ),
+    ),
   )
 }
 
 /** The sidebar row glyph. */
 function PanelIcon(props: PanelIconProps): unknown {
-  return h('svg', {
-    width: props.size,
-    height: props.size,
-    viewBox: '0 0 16 16',
-    fill: 'none',
-    'aria-hidden': 'true',
-    focusable: 'false'
-  },
-  h('circle', { cx: 8, cy: 8, r: 1.6, fill: 'currentColor' }),
-  h('path', { d: 'M8 1.5v3.2M8 11.3v3.2M1.5 8h3.2M11.3 8h3.2', stroke: 'currentColor', 'stroke-width': 1.2, 'stroke-linecap': 'round' }),
-  h('path', { d: 'M3.2 3.2 5.4 5.4M10.6 10.6l2.2 2.2M12.8 3.2 10.6 5.4M5.4 10.6l-2.2 2.2', stroke: 'currentColor', 'stroke-width': 1.2, 'stroke-linecap': 'round' }))
+  return h(
+    'svg',
+    {
+      width: props.size,
+      height: props.size,
+      viewBox: '0 0 16 16',
+      fill: 'none',
+      'aria-hidden': 'true',
+      focusable: 'false',
+    },
+    h('circle', { cx: 8, cy: 8, r: 1.6, fill: 'currentColor' }),
+    h('path', {
+      d: 'M8 1.5v3.2M8 11.3v3.2M1.5 8h3.2M11.3 8h3.2',
+      stroke: 'currentColor',
+      'stroke-width': 1.2,
+      'stroke-linecap': 'round',
+    }),
+    h('path', {
+      d: 'M3.2 3.2 5.4 5.4M10.6 10.6l2.2 2.2M12.8 3.2 10.6 5.4M5.4 10.6l-2.2 2.2',
+      stroke: 'currentColor',
+      'stroke-width': 1.2,
+      'stroke-linecap': 'round',
+    }),
+  )
 }
 
 /** Locale + slot registration. */
@@ -703,17 +915,27 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-lan-link: dictionaries')
   const t = ctx.locale.bind(NS)
   ctx.effect(() => {
-    const offRow = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-      name: 'sidebar.panellist',
-      id: PANEL_ID,
-      order: PANEL_ORDER,
-      label: () => t('nav')
-    }, PanelIcon))
-    const offPanel = ctx.slots.inject('main', () => ctx.slots.register({
-      name: 'main',
-      key: PANEL_ID,
-      inject: () => ({ t })
-    }, LanLinkPanel))
+    const offRow = ctx.slots.inject('sidebar.panellist', () =>
+      ctx.slots.register(
+        {
+          name: 'sidebar.panellist',
+          id: PANEL_ID,
+          order: PANEL_ORDER,
+          label: () => t('nav'),
+        },
+        PanelIcon,
+      ),
+    )
+    const offPanel = ctx.slots.inject('main', () =>
+      ctx.slots.register(
+        {
+          name: 'main',
+          key: PANEL_ID,
+          inject: () => ({ t }),
+        },
+        LanLinkPanel,
+      ),
+    )
     return () => {
       offPanel()
       offRow()

@@ -18,7 +18,10 @@
     "typecheck": "pnpm -r --filter \"./packages/*\" --filter \"./tooling/*\" run typecheck",
     "test": "pnpm -r --filter \"./packages/*\" run test",
     "check": "pnpm -r --filter \"./packages/*\" --filter \"./tooling/*\" run check",
-    "verify": "pnpm typecheck && pnpm test && pnpm assert:bundles && pnpm assert:typescript",
+    "verify": "pnpm typecheck && pnpm lint && pnpm fmt:check && pnpm test && pnpm assert:bundles && pnpm assert:typescript",
+    "lint": "oxlint --type-aware packages tooling scripts",
+    "fmt": "oxfmt --write .",
+    "fmt:check": "oxfmt --check .",
     "pack:dry": "pnpm -r --filter \"./packages/*\" exec npm pack --dry-run",
     "changeset": "changeset",
     "version-packages": "changeset version && pnpm install --lockfile-only",
@@ -28,6 +31,9 @@
   },
   "devDependencies": {
     "@changesets/cli": "catalog:",
-    "dsh-plugin-toolkit": "workspace:*"
+    "dsh-plugin-toolkit": "workspace:*",
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:"
   }
 }

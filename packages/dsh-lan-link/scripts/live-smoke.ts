@@ -95,15 +95,19 @@ const linkText = (() => {
 const host = args.host ?? firstLanAddress()
 const listenPort = Number(args.port ?? 3081)
 const harnessPort = Number(args['harness-port'] ?? /harness port (\d+)/.exec(linkText)?.[1] ?? 3080)
-const token = args.token ??
+const token =
+  args.token ??
   /[?&]token=([A-Za-z0-9_-]+)/.exec(process.env.DSH_LAN_LINK ?? '')?.[1] ??
   /[?&]token=([A-Za-z0-9_-]+)/.exec(linkText)?.[1]
-const allowCidrs = args['allow-cidrs'] !== undefined ? String(args['allow-cidrs']).split(',') : [`${host.split('.').slice(0, 3).join('.')}.0/24`]
+const allowCidrs =
+  args['allow-cidrs'] !== undefined
+    ? String(args['allow-cidrs']).split(',')
+    : [`${host.split('.').slice(0, 3).join('.')}.0/24`]
 
 if (token === undefined) {
   console.error(
     'no launch token: pass --token, export DSH_LAN_LINK in a shell this harness started, ' +
-    'copy a link from the LAN settings page, or enable config.writeFile and let the publisher write it'
+      'copy a link from the LAN settings page, or enable config.writeFile and let the publisher write it',
   )
   process.exit(2)
 }
@@ -122,7 +126,7 @@ const gateway = startLanGateway({
   upstreamPort: harnessPort,
   credentialUrl: () => `http://127.0.0.1:${String(harnessPort)}/?token=${token}`,
   allowCidrs,
-  log: (level, message) => console.log(`      [${level}] ${message}`)
+  log: (level, message) => console.log(`      [${level}] ${message}`),
 })
 const { port } = await gateway.ready
 const base = `http://${host}:${String(port)}`
@@ -136,17 +140,26 @@ try {
   check('host-claim flag injected', html.includes('__DSH_TRANSPORT__={ownsHost:true}'))
   check('randomUUID polyfill injected', html.includes('crypto.randomUUID=function'))
 
-  const bundlePath = /(plugins\/\?\?[^"']*dsh-client-connection\/client\.js[^"']*)/.exec(html)?.[1]?.replaceAll('&amp;', '&')
+  const bundlePath = /(plugins\/\?\?[^"']*dsh-client-connection\/client\.js[^"']*)/
+    .exec(html)?.[1]
+    ?.replaceAll('&amp;', '&')
   if (bundlePath === undefined) {
     check('client bundle referenced by the index', false)
   } else {
     const [viaGateway, direct] = await Promise.all([
       fetch(`${base}/${bundlePath}`).then((response) => response.arrayBuffer()),
-      fetch(`http://127.0.0.1:${String(harnessPort)}/${bundlePath}`).then((response) => response.arrayBuffer())
+      fetch(`http://127.0.0.1:${String(harnessPort)}/${bundlePath}`).then((response) => response.arrayBuffer()),
     ])
     const bytes = Buffer.from(viaGateway)
-    check('client bundle served byte-identical (no JS rewriting)', Buffer.compare(bytes, Buffer.from(direct)) === 0, `${String(bytes.length)} bytes`)
-    check('bundle still carries the untouched host-claim seam', bytes.includes('isLoopback: transport?.ownsHost === true'))
+    check(
+      'client bundle served byte-identical (no JS rewriting)',
+      Buffer.compare(bytes, Buffer.from(direct)) === 0,
+      `${String(bytes.length)} bytes`,
+    )
+    check(
+      'bundle still carries the untouched host-claim seam',
+      bytes.includes('isLoopback: transport?.ownsHost === true'),
+    )
   }
 
   const seam = await gateway.probeHostClaimSeam()
@@ -172,14 +185,17 @@ try {
           'Sec-WebSocket-Version: 13',
           `Origin: http://${host}:${String(port)}`,
           '',
-          ''
-        ].join('\r\n')
+          '',
+        ].join('\r\n'),
       )
     })
     setTimeout(() => resolve('timeout'), 5000).unref?.()
   })
   check('WebSocket stream upgrade tunnelled', upgrade.startsWith('HTTP/1.1 101'), upgrade)
-  check('a second document request reuses the session', (await fetch(`${base}/`, { headers: { accept: 'text/html' } })).status === 200)
+  check(
+    'a second document request reuses the session',
+    (await fetch(`${base}/`, { headers: { accept: 'text/html' } })).status === 200,
+  )
 } finally {
   await gateway.close()
 }

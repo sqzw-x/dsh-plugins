@@ -85,67 +85,67 @@ import { CONTEXT_NOTES_TOOL } from './tools.ts'
  * each other's state, and a disposed session's record is collected with it.
  */
 interface ReminderState {
-	/** Whether the pre-existing rollover boundary has been recovered from the log. */
-	recovered: boolean
-	/** Seq of the rollover that opened the current window; `-1` while none has happened. */
-	boundary: number
-	/** True between an unmatched `compaction/start` and its `compaction/end`. */
-	compacting: boolean
-	/**
-	 * Boundary whose full-brief ask was already delivered.
-	 *
-	 * Records which reminder text the model has seen for this window, so the
-	 * second and later asks can be one-line nudges instead of the whole brief.
-	 * Distinct from {@link holdBoundary}, which is what the BACKEND reads and what
-	 * a boundary change resets.
-	 */
-	remindedBoundary: number | undefined
-	/**
-	 * Boundary the binding hold was armed for, or `undefined` when none is armed.
-	 *
-	 * Keyed to the boundary rather than held as a bare flag so a rollover cannot
-	 * leave a stale hold latched into the next window: the backend consults it
-	 * before every pressure rollover, and a latched flag would postpone a window
-	 * that never received a reminder at all.
-	 */
-	holdBoundary: number | undefined
-	/**
-	 * Notebook revision that was current when the hold was (re-)armed.
-	 *
-	 * The hold is satisfied by a revision ABOVE this number, which is why it is
-	 * recorded rather than re-read: a model that reads the notebook and writes it
-	 * back unchanged still counts as having answered the ask, while a revision that
-	 * predates the hold does not.
-	 */
-	holdRevision: number | undefined
-	/** Route-and-window key the cached threshold belongs to. */
-	thresholdKey: string | undefined
-	/** Rollover threshold cached for {@link thresholdKey}, when it resolved. */
-	thresholdTokens: number | undefined
-	/**
-	 * Backend the current hold was armed on, so releasing it reaches the same
-	 * instance the rollover would otherwise run on.
-	 *
-	 * Since DSH 0.2.3 that is usually the Agent preset-scoped backend, which is
-	 * per composition rather than per profile: a `ctx.compaction` read at release
-	 * time could name a different instance, or none at all.
-	 */
-	backend: CompactionEngine | undefined
+  /** Whether the pre-existing rollover boundary has been recovered from the log. */
+  recovered: boolean
+  /** Seq of the rollover that opened the current window; `-1` while none has happened. */
+  boundary: number
+  /** True between an unmatched `compaction/start` and its `compaction/end`. */
+  compacting: boolean
+  /**
+   * Boundary whose full-brief ask was already delivered.
+   *
+   * Records which reminder text the model has seen for this window, so the
+   * second and later asks can be one-line nudges instead of the whole brief.
+   * Distinct from {@link holdBoundary}, which is what the BACKEND reads and what
+   * a boundary change resets.
+   */
+  remindedBoundary: number | undefined
+  /**
+   * Boundary the binding hold was armed for, or `undefined` when none is armed.
+   *
+   * Keyed to the boundary rather than held as a bare flag so a rollover cannot
+   * leave a stale hold latched into the next window: the backend consults it
+   * before every pressure rollover, and a latched flag would postpone a window
+   * that never received a reminder at all.
+   */
+  holdBoundary: number | undefined
+  /**
+   * Notebook revision that was current when the hold was (re-)armed.
+   *
+   * The hold is satisfied by a revision ABOVE this number, which is why it is
+   * recorded rather than re-read: a model that reads the notebook and writes it
+   * back unchanged still counts as having answered the ask, while a revision that
+   * predates the hold does not.
+   */
+  holdRevision: number | undefined
+  /** Route-and-window key the cached threshold belongs to. */
+  thresholdKey: string | undefined
+  /** Rollover threshold cached for {@link thresholdKey}, when it resolved. */
+  thresholdTokens: number | undefined
+  /**
+   * Backend the current hold was armed on, so releasing it reaches the same
+   * instance the rollover would otherwise run on.
+   *
+   * Since DSH 0.2.3 that is usually the Agent preset-scoped backend, which is
+   * per composition rather than per profile: a `ctx.compaction` read at release
+   * time could name a different instance, or none at all.
+   */
+  backend: CompactionEngine | undefined
 }
 
 /** A fresh record for one newly seen session. */
 function newState(): ReminderState {
-	return {
-		recovered: false,
-		boundary: -1,
-		compacting: false,
-		remindedBoundary: undefined,
-		holdBoundary: undefined,
-		holdRevision: undefined,
-		thresholdKey: undefined,
-		thresholdTokens: undefined,
-		backend: undefined,
-	}
+  return {
+    recovered: false,
+    boundary: -1,
+    compacting: false,
+    remindedBoundary: undefined,
+    holdBoundary: undefined,
+    holdRevision: undefined,
+    thresholdKey: undefined,
+    thresholdTokens: undefined,
+    backend: undefined,
+  }
 }
 
 /**
@@ -167,27 +167,27 @@ function newState(): ReminderState {
  * @param state - the record to populate.
  */
 async function recoverBoundary(session: Session, state: ReminderState): Promise<void> {
-	let events: readonly SessionEvent[]
-	for (;;) {
-		events = await readSessionSnapshot(session)
-		// A live append during the await has already reached its event listener;
-		// scan the newer snapshot so the boundary cannot fall behind that listener.
-		if (session.seq === events.length) break
-	}
-	state.recovered = true
-	for (let index = events.length - 1; index >= 0; index -= 1) {
-		const event = events[index]
-		if (event === undefined) return
-		if (event.type === 'compaction/start') {
-			state.compacting = true
-			state.boundary = Number(event.seq)
-			return
-		}
-		if (event.type === 'compaction/end') {
-			state.boundary = Number(event.seq)
-			return
-		}
-	}
+  let events: readonly SessionEvent[]
+  for (;;) {
+    events = await readSessionSnapshot(session)
+    // A live append during the await has already reached its event listener;
+    // scan the newer snapshot so the boundary cannot fall behind that listener.
+    if (session.seq === events.length) break
+  }
+  state.recovered = true
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event === undefined) return
+    if (event.type === 'compaction/start') {
+      state.compacting = true
+      state.boundary = Number(event.seq)
+      return
+    }
+    if (event.type === 'compaction/end') {
+      state.boundary = Number(event.seq)
+      return
+    }
+  }
 }
 
 /**
@@ -221,109 +221,109 @@ async function recoverBoundary(session: Session, state: ReminderState): Promise<
  * @returns the reminder kind and the boundary it belongs to, or `undefined`.
  */
 async function planReminder(
-	ctx: Context,
-	agent: Agent,
-	session: Session,
-	state: ReminderState,
-	config: NotesLiveConfig,
-	signal: AbortSignal,
-	warnNoEngine: () => void,
+  ctx: Context,
+  agent: Agent,
+  session: Session,
+  state: ReminderState,
+  config: NotesLiveConfig,
+  signal: AbortSignal,
+  warnNoEngine: () => void,
 ): Promise<{ kind: ReminderKind; boundary: number; revision: number; backend: CompactionEngine } | undefined> {
-	if (!config.enabled.get()) return undefined
-	/* A compaction transaction is open; the window it opens does not exist yet. */
-	if (state.compacting) return undefined
-	/* Mirrors the parent's `routedTarget()` (:743-750): without a durable routed
-	 * target the parent cannot compact at all, so there is no boundary to warn
-	 * about and no threshold to measure against. */
-	const routed = session.requestHeader()?.config
-	if (routed === undefined || routed.provider.length === 0 || routed.model.length === 0) return undefined
+  if (!config.enabled.get()) return undefined
+  /* A compaction transaction is open; the window it opens does not exist yet. */
+  if (state.compacting) return undefined
+  /* Mirrors the parent's `routedTarget()` (:743-750): without a durable routed
+   * target the parent cannot compact at all, so there is no boundary to warn
+   * about and no threshold to measure against. */
+  const routed = session.requestHeader()?.config
+  if (routed === undefined || routed.provider.length === 0 || routed.model.length === 0) return undefined
 
-	const backend = effectiveNotesBackend(ctx, agent, config)
-	const source = backend === undefined ? undefined : policySourceOf(backend)
-	if (source === undefined || backend === undefined) {
-		warnNoEngine()
-		return undefined
-	}
+  const backend = effectiveNotesBackend(ctx, agent, config)
+  const source = backend === undefined ? undefined : policySourceOf(backend)
+  if (source === undefined || backend === undefined) {
+    warnNoEngine()
+    return undefined
+  }
 
-	const tokens = ctx.tokenMeter.measure(session).totalTokens
-	const key = `${state.boundary}|${routed.provider}/${routed.model}`
-	if (state.thresholdKey !== key) {
-		try {
-			const info = await ctx.llm.resolveModelInfo(routed.provider, routed.model, signal)
-			const contextWindow = info.context?.contextWindow
-			if (contextWindow !== undefined) {
-				/* Lock the absolute trigger BEFORE reading the policy the band
-				 * derives from, so the reminder and the backend judge the same
-				 * number. A profile that set only `thresholdRatio` is unaffected:
-				 * the lock is a no-op without `thresholdTokens`. */
-				lockAbsoluteTrigger(ctx, backend, contextWindow, routed)
-			}
-			/* Re-read the policy: the lock above replaced the engine's resolved
-			 * config with one carrying this window's ratio, and the band must
-			 * derive from the number the backend will actually judge. The
-			 * snapshot taken before the lock predates that replacement, so using
-			 * it would schedule a window's reminder against the configured
-			 * default ratio — far above the locked trigger, and therefore never
-			 * delivered before the rollover it is meant to precede. */
-			const policy = readPressurePolicy(policySourceOf(backend) ?? source, routed.provider, routed.model)
-			state.thresholdTokens =
-				contextWindow === undefined
-					? undefined
-					: resolveThresholdTokens(policy, contextWindow, routed.maxTokens ?? info.defaultMaxTokens ?? 0)
-		} catch (error) {
-			if (signal.aborted) return undefined
-			ctx.logger.warn(
-				'notes-context: cannot resolve %s/%s capacity for the rollover reminder: %o',
-				routed.provider,
-				routed.model,
-				error,
-			)
-			state.thresholdTokens = undefined
-		}
-		/* Cache the attempt, successful or not, so a target that advertises no
-		 * capacity is not re-resolved on every step of the same window. */
-		state.thresholdKey = key
-	}
-	const thresholdTokens = state.thresholdTokens
-	if (thresholdTokens === undefined) return undefined
+  const tokens = ctx.tokenMeter.measure(session).totalTokens
+  const key = `${state.boundary}|${routed.provider}/${routed.model}`
+  if (state.thresholdKey !== key) {
+    try {
+      const info = await ctx.llm.resolveModelInfo(routed.provider, routed.model, signal)
+      const contextWindow = info.context?.contextWindow
+      if (contextWindow !== undefined) {
+        /* Lock the absolute trigger BEFORE reading the policy the band
+         * derives from, so the reminder and the backend judge the same
+         * number. A profile that set only `thresholdRatio` is unaffected:
+         * the lock is a no-op without `thresholdTokens`. */
+        lockAbsoluteTrigger(ctx, backend, contextWindow, routed)
+      }
+      /* Re-read the policy: the lock above replaced the engine's resolved
+       * config with one carrying this window's ratio, and the band must
+       * derive from the number the backend will actually judge. The
+       * snapshot taken before the lock predates that replacement, so using
+       * it would schedule a window's reminder against the configured
+       * default ratio — far above the locked trigger, and therefore never
+       * delivered before the rollover it is meant to precede. */
+      const policy = readPressurePolicy(policySourceOf(backend) ?? source, routed.provider, routed.model)
+      state.thresholdTokens =
+        contextWindow === undefined
+          ? undefined
+          : resolveThresholdTokens(policy, contextWindow, routed.maxTokens ?? info.defaultMaxTokens ?? 0)
+    } catch (error) {
+      if (signal.aborted) return undefined
+      ctx.logger.warn(
+        'notes-context: cannot resolve %s/%s capacity for the rollover reminder: %o',
+        routed.provider,
+        routed.model,
+        error,
+      )
+      state.thresholdTokens = undefined
+    }
+    /* Cache the attempt, successful or not, so a target that advertises no
+     * capacity is not re-resolved on every step of the same window. */
+    state.thresholdKey = key
+  }
+  const thresholdTokens = state.thresholdTokens
+  if (thresholdTokens === undefined) return undefined
 
-	/* Below the trigger there is nothing to ask for. This plugin deliberately has
-	 * no early "heads-up" tier: the hold at the trigger asks anyway, so an earlier
-	 * notice only bought a second full write per window — and a notebook that went
-	 * stale again over the whole lead before the boundary arrived. */
-	if (tokens < thresholdTokens) return undefined
-	
-	const revision = (await latestNotebook(session))?.revision ?? 0
+  /* Below the trigger there is nothing to ask for. This plugin deliberately has
+   * no early "heads-up" tier: the hold at the trigger asks anyway, so an earlier
+   * notice only bought a second full write per window — and a notebook that went
+   * stale again over the whole lead before the boundary arrived. */
+  if (tokens < thresholdTokens) return undefined
 
-	/* The backend is going to compact on this very step unless it is held. Asking
-	 * here, arming the hold, and letting `compactIfNeeded` decline is what makes
-	 * the write and the rollover adjacent events rather than two clocks that
-	 * nearly agree. */
-	if (state.holdBoundary !== state.boundary) {
-		/* First ask of this window, and the only one carrying the full brief. */
-		state.holdBoundary = state.boundary
-		state.holdRevision = revision
-		state.remindedBoundary = state.boundary
-		state.backend = backend
-		return { kind: 'hold', boundary: state.boundary, revision, backend }
-	}
+  const revision = (await latestNotebook(session))?.revision ?? 0
 
-	/* The hold is armed and unanswered. Re-ask on every deferred step — one line,
-	 * because the brief above is already in context — so a step the model spends
-	 * entirely on a long tool call does not silently pass the only ask it gets.
-	 * Re-arming does NOT reset the backend's deferral budget: `armHold` touches the
-	 * hold only, never the counter, so this cannot become an unbounded postponement. */
-	if (revision > (state.holdRevision ?? 0)) return undefined
-	/* An answered write is silent for this window: the revision it allocated is
-	 * above the held one, and the release it got lets the rollover proceed. An
-	 * EXPIRED hold is silent too: the backend deleted the entry after four
-	 * deferrals, and a 'still held' line would be a lie with nothing left to hold
-	 * on. `holdBoundary === boundary` cannot tell these apart because the expiry
-	 * (like the answer) leaves the reminder's bookkeeping alone, so ask the
-	 * backend for the live entry when it offers that probe. A foreign backend
-	 * without it keeps the old nudge behaviour. */
-	if (holdIsArmed(backend, session) === false) return undefined
-	return { kind: 'nudge', boundary: state.boundary, revision, backend }
+  /* The backend is going to compact on this very step unless it is held. Asking
+   * here, arming the hold, and letting `compactIfNeeded` decline is what makes
+   * the write and the rollover adjacent events rather than two clocks that
+   * nearly agree. */
+  if (state.holdBoundary !== state.boundary) {
+    /* First ask of this window, and the only one carrying the full brief. */
+    state.holdBoundary = state.boundary
+    state.holdRevision = revision
+    state.remindedBoundary = state.boundary
+    state.backend = backend
+    return { kind: 'hold', boundary: state.boundary, revision, backend }
+  }
+
+  /* The hold is armed and unanswered. Re-ask on every deferred step — one line,
+   * because the brief above is already in context — so a step the model spends
+   * entirely on a long tool call does not silently pass the only ask it gets.
+   * Re-arming does NOT reset the backend's deferral budget: `armHold` touches the
+   * hold only, never the counter, so this cannot become an unbounded postponement. */
+  if (revision > (state.holdRevision ?? 0)) return undefined
+  /* An answered write is silent for this window: the revision it allocated is
+   * above the held one, and the release it got lets the rollover proceed. An
+   * EXPIRED hold is silent too: the backend deleted the entry after four
+   * deferrals, and a 'still held' line would be a lie with nothing left to hold
+   * on. `holdBoundary === boundary` cannot tell these apart because the expiry
+   * (like the answer) leaves the reminder's bookkeeping alone, so ask the
+   * backend for the live entry when it offers that probe. A foreign backend
+   * without it keeps the old nudge behaviour. */
+  if (holdIsArmed(backend, session) === false) return undefined
+  return { kind: 'nudge', boundary: state.boundary, revision, backend }
 }
 
 /**
@@ -339,13 +339,13 @@ async function planReminder(
  * @returns true/false from the backend, or `undefined` when it cannot answer.
  */
 function holdIsArmed(backend: CompactionEngine, session: Session): boolean | undefined {
-	const probe = (backend as { hasHold?: (session: Session) => boolean }).hasHold
-	if (typeof probe !== 'function') return undefined
-	try {
-		return probe.call(backend, session)
-	} catch {
-		return undefined
-	}
+  const probe = (backend as { hasHold?: (session: Session) => boolean }).hasHold
+  if (typeof probe !== 'function') return undefined
+  try {
+    return probe.call(backend, session)
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -361,16 +361,19 @@ function holdIsArmed(backend: CompactionEngine, session: Session): boolean | und
  * @param routed - the routed provider and model whose window this is.
  */
 function lockAbsoluteTrigger(
-	ctx: Context,
-	backend: CompactionEngine,
-	contextWindow: number,
-	routed: { provider: string; model: string },
+  ctx: Context,
+  backend: CompactionEngine,
+  contextWindow: number,
+  routed: { provider: string; model: string },
 ): void {
-	try {
-		;(backend as { lockThreshold?: (window: number, target: unknown) => boolean }).lockThreshold?.(contextWindow, routed)
-	} catch (error) {
-		ctx.logger.warn('notes-context: cannot lock the absolute rollover trigger: %o', error)
-	}
+  try {
+    ;(backend as { lockThreshold?: (window: number, target: unknown) => boolean }).lockThreshold?.(
+      contextWindow,
+      routed,
+    )
+  } catch (error) {
+    ctx.logger.warn('notes-context: cannot lock the absolute rollover trigger: %o', error)
+  }
 }
 
 /**
@@ -387,8 +390,8 @@ function lockAbsoluteTrigger(
  * @returns the policy source, or `undefined` when that backend exposes none.
  */
 function policySourceOf(backend: CompactionEngine): PressurePolicySource | undefined {
-	const config: unknown = (backend as { readonly config?: unknown }).config
-	return asPressurePolicySource(config)
+  const config: unknown = (backend as { readonly config?: unknown }).config
+  return asPressurePolicySource(config)
 }
 
 /**
@@ -408,127 +411,125 @@ function policySourceOf(backend: CompactionEngine): PressurePolicySource | undef
  * @param config - resolved plugin configuration.
  */
 export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): void {
-	const states = new WeakMap<Session, ReminderState>()
-	let warnedNoEngine = false
-	/** No readable backend for an Agent; say so once, not once per step. */
-	const warnNoEngine = (): void => {
-		if (warnedNoEngine) return
-		warnedNoEngine = true
-		ctx.logger.warn(
-			'notes-context: this Agent resolves no compaction backend with a readable pressure policy; the rollover reminder is disabled',
-		)
-	}
+  const states = new WeakMap<Session, ReminderState>()
+  let warnedNoEngine = false
+  /** No readable backend for an Agent; say so once, not once per step. */
+  const warnNoEngine = (): void => {
+    if (warnedNoEngine) return
+    warnedNoEngine = true
+    ctx.logger.warn(
+      'notes-context: this Agent resolves no compaction backend with a readable pressure policy; the rollover reminder is disabled',
+    )
+  }
 
-	/** The session's record, recovering its boundary on first sight. */
-	const recoveries = new WeakMap<Session, Promise<void>>()
-	const stateOf = async (session: Session): Promise<ReminderState> => {
-		let state = states.get(session)
-		if (state === undefined) {
-			state = newState()
-			states.set(session, state)
-		}
-		if (!state.recovered) {
-			let recovery = recoveries.get(session)
-			if (recovery === undefined) {
-				recovery = recoverBoundary(session, state).finally(() => recoveries.delete(session))
-				recoveries.set(session, recovery)
-			}
-			await recovery
-		}
-		return state
-	}
+  /** The session's record, recovering its boundary on first sight. */
+  const recoveries = new WeakMap<Session, Promise<void>>()
+  const stateOf = async (session: Session): Promise<ReminderState> => {
+    let state = states.get(session)
+    if (state === undefined) {
+      state = newState()
+      states.set(session, state)
+    }
+    if (!state.recovered) {
+      let recovery = recoveries.get(session)
+      if (recovery === undefined) {
+        recovery = recoverBoundary(session, state).finally(() => recoveries.delete(session))
+        recoveries.set(session, recovery)
+      }
+      await recovery
+    }
+    return state
+  }
 
-	/* Track boundaries as they are created, so the common path never re-scans. */
-	ctx.on('session/event', (session, event) => {
-		const state = states.get(session)
-		if (state === undefined) return
-		if (event.type === 'compaction/start') state.compacting = true
-		else if (event.type === 'compaction/end') {
-			state.compacting = false
-			state.boundary = Number(event.seq)
-		}
-	})
+  /* Track boundaries as they are created, so the common path never re-scans. */
+  ctx.on('session/event', (session, event) => {
+    const state = states.get(session)
+    if (state === undefined) return
+    if (event.type === 'compaction/start') state.compacting = true
+    else if (event.type === 'compaction/end') {
+      state.compacting = false
+      state.boundary = Number(event.seq)
+    }
+  })
 
-	ctx.on(
-		'agent/pre-step',
-		async ({ agent, signal, step }, next) => {
-			const session = agent.session
-			const state = await stateOf(session)
+  ctx.on(
+    'agent/pre-step',
+    async ({ agent, signal, step }, next) => {
+      const session = agent.session
+      const state = await stateOf(session)
 
-			let plan: { kind: ReminderKind; boundary: number; revision: number; backend: CompactionEngine } | undefined
-			try {
-				plan = signal.aborted
-					? undefined
-					: await planReminder(ctx, agent, session, state, config, signal, warnNoEngine)
-			} catch (error) {
-				ctx.logger.warn('notes-context: rollover reminder check failed: %o', error)
-			}
+      let plan: { kind: ReminderKind; boundary: number; revision: number; backend: CompactionEngine } | undefined
+      try {
+        plan = signal.aborted ? undefined : await planReminder(ctx, agent, session, state, config, signal, warnNoEngine)
+      } catch (error) {
+        ctx.logger.warn('notes-context: rollover reminder check failed: %o', error)
+      }
 
-			/* Arm the hold BEFORE the rest of the waterfall runs, because that is
-			 * where the backend's pressure listener calls `compactIfNeeded` and
-			 * asks whether it may proceed. Arming after `next()` would let the
-			 * rollover of this very step bank a notebook the reminder is about to
-			 * declare stale — the gap this plugin exists to close. */
-			if (plan?.kind === 'hold') armHold(ctx, plan.backend, session, plan)
+      /* Arm the hold BEFORE the rest of the waterfall runs, because that is
+       * where the backend's pressure listener calls `compactIfNeeded` and
+       * asks whether it may proceed. Arming after `next()` would let the
+       * rollover of this very step bank a notebook the reminder is about to
+       * declare stale — the gap this plugin exists to close. */
+      if (plan?.kind === 'hold') armHold(ctx, plan.backend, session, plan)
 
-			const decision = await next()
-			if (decision.kind !== 'enter') return decision
-			if (signal.aborted) return decision
-			if (plan === undefined) return decision
-			/* An empty decision ends the turn only on a turn's first step; every later
-			 * step is reached after a step the loop kept running, so a reminder there
-			 * manufactures nothing. Checking the array after `next()` would be wrong
-			 * for another reason too: outer prepended listeners (time-context is one)
-			 * append their snapshot only after this listener has already returned. */
-			if (decision.messages.length === 0 && step === 1) {
-				/* The turn ends here, so the model never saw this plan. Do not leave the
-				 * window looking 'already asked', nor a hold armed by a reminder that was
-				 * never delivered: the next turn may still get the full brief. */
-				if (plan.kind === 'hold') {
-					state.holdBoundary = undefined
-					state.holdRevision = undefined
-					releaseHold(ctx, plan.backend, session)
-				}
-				return decision
-			}
-			/* Both kinds are injected. The first ask carries the full brief; each
-			 * later step of the same hold carries one line, so a step spent entirely
-			 * on a long tool call cannot silently pass the only ask the model gets. */
-			return {
-				...decision,
-				messages: [...decision.messages, reminderMessage(reminderText(plan.kind, config.maxNotebookBytes.get()))],
-			}
-		},
-		{ prepend: true },
-	)
+      const decision = await next()
+      if (decision.kind !== 'enter') return decision
+      if (signal.aborted) return decision
+      if (plan === undefined) return decision
+      /* An empty decision ends the turn only on a turn's first step; every later
+       * step is reached after a step the loop kept running, so a reminder there
+       * manufactures nothing. Checking the array after `next()` would be wrong
+       * for another reason too: outer prepended listeners (time-context is one)
+       * append their snapshot only after this listener has already returned. */
+      if (decision.messages.length === 0 && step === 1) {
+        /* The turn ends here, so the model never saw this plan. Do not leave the
+         * window looking 'already asked', nor a hold armed by a reminder that was
+         * never delivered: the next turn may still get the full brief. */
+        if (plan.kind === 'hold') {
+          state.holdBoundary = undefined
+          state.holdRevision = undefined
+          releaseHold(ctx, plan.backend, session)
+        }
+        return decision
+      }
+      /* Both kinds are injected. The first ask carries the full brief; each
+       * later step of the same hold carries one line, so a step spent entirely
+       * on a long tool call cannot silently pass the only ask the model gets. */
+      return {
+        ...decision,
+        messages: [...decision.messages, reminderMessage(reminderText(plan.kind, config.maxNotebookBytes.get()))],
+      }
+    },
+    { prepend: true },
+  )
 
-	/* Answering a write releases the hold, whichever step it arrives on.
-	 *
-	 * This listens for the `context_notes` CALL rather than watching for a new
-	 * revision, because the call is the only moment the two halves need to agree
-	 * on: `execute` runs before this listener sees the event, so the notebook the
-	 * backend will project is already the accepted one. A model that rewrites the
-	 * notebook without changing a character still counts — it re-read the state
-	 * and decided the record was right — which is why the test is the revision the
-	 * call allocated, not a difference in the text.
-	 *
-	 * Deliberately leaves `state.holdBoundary` in place: this window has not been
-	 * re-asked and must not look like a fresh one. The revision comparison is what
-	 * ends the ask (`revision > holdRevision` makes planReminder silent), and
-	 * clearing the boundary here would re-arm a hold for a notebook the model has
-	 * just rewritten. */
-	ctx.on('session/event', async (session, event) => {
-		if (event.type !== 'tool/call') return
-		const state = states.get(session)
-		if (state === undefined || state.holdBoundary === undefined) return
-		const data: unknown = event.data
-		if (typeof data !== 'object' || data === null) return
-		if ((data as { name?: unknown }).name !== CONTEXT_NOTES_TOOL) return
-		if (!isNotebookWrite(data)) return
-		const revision = (await latestNotebook(session))?.revision ?? 0
-		if (revision <= (state.holdRevision ?? 0)) return
-		releaseHold(ctx, state.backend, session)
-	})
+  /* Answering a write releases the hold, whichever step it arrives on.
+   *
+   * This listens for the `context_notes` CALL rather than watching for a new
+   * revision, because the call is the only moment the two halves need to agree
+   * on: `execute` runs before this listener sees the event, so the notebook the
+   * backend will project is already the accepted one. A model that rewrites the
+   * notebook without changing a character still counts — it re-read the state
+   * and decided the record was right — which is why the test is the revision the
+   * call allocated, not a difference in the text.
+   *
+   * Deliberately leaves `state.holdBoundary` in place: this window has not been
+   * re-asked and must not look like a fresh one. The revision comparison is what
+   * ends the ask (`revision > holdRevision` makes planReminder silent), and
+   * clearing the boundary here would re-arm a hold for a notebook the model has
+   * just rewritten. */
+  ctx.on('session/event', async (session, event) => {
+    if (event.type !== 'tool/call') return
+    const state = states.get(session)
+    if (state === undefined || state.holdBoundary === undefined) return
+    const data: unknown = event.data
+    if (typeof data !== 'object' || data === null) return
+    if ((data as { name?: unknown }).name !== CONTEXT_NOTES_TOOL) return
+    if (!isNotebookWrite(data)) return
+    const revision = (await latestNotebook(session))?.revision ?? 0
+    if (revision <= (state.holdRevision ?? 0)) return
+    releaseHold(ctx, state.backend, session)
+  })
 }
 
 /**
@@ -541,8 +542,8 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
  * @returns true when the call carries replacement text.
  */
 function isNotebookWrite(data: object): boolean {
-	const args = (data as { arguments?: unknown }).arguments
-	return typeof args === 'object' && args !== null && 'text' in args
+  const args = (data as { arguments?: unknown }).arguments
+  return typeof args === 'object' && args !== null && 'text' in args
 }
 
 /**
@@ -557,17 +558,19 @@ function isNotebookWrite(data: object): boolean {
  * @param plan - the hold the reminder decided on.
  */
 function armHold(
-	ctx: Context,
-	backend: CompactionEngine | undefined,
-	session: Session,
-	plan: { boundary: number; revision: number },
+  ctx: Context,
+  backend: CompactionEngine | undefined,
+  session: Session,
+  plan: { boundary: number; revision: number },
 ): void {
-	try {
-		;(backend as { armHold?: (session: Session, hold: { revision: number; boundary: number }) => void })
-			?.armHold?.(session, { revision: plan.revision, boundary: plan.boundary })
-	} catch (error) {
-		ctx.logger.warn('notes-context: cannot arm the rollover hold: %o', error)
-	}
+  try {
+    ;(backend as { armHold?: (session: Session, hold: { revision: number; boundary: number }) => void })?.armHold?.(
+      session,
+      { revision: plan.revision, boundary: plan.boundary },
+    )
+  } catch (error) {
+    ctx.logger.warn('notes-context: cannot arm the rollover hold: %o', error)
+  }
 }
 
 /**
@@ -585,9 +588,9 @@ function armHold(
  * @param session - the session whose hold is satisfied.
  */
 function releaseHold(ctx: Context, backend: CompactionEngine | undefined, session: Session): void {
-	try {
-		;(backend as { releaseHold?: (session: Session) => void } | undefined)?.releaseHold?.(session)
-	} catch (error) {
-		ctx.logger.warn('notes-context: cannot clear the rollover hold: %o', error)
-	}
+  try {
+    ;(backend as { releaseHold?: (session: Session) => void } | undefined)?.releaseHold?.(session)
+  } catch (error) {
+    ctx.logger.warn('notes-context: cannot clear the rollover hold: %o', error)
+  }
 }

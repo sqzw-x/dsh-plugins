@@ -38,7 +38,7 @@ const DEFAULTS: AlertConfig = {
   enabled: true,
   ignoreSubagent: true,
   language: 'auto',
-  sound: false
+  sound: false,
 }
 
 /** The observable store shape this plugin depends on (getSnapshot + subscribe). */
@@ -116,12 +116,16 @@ function resolveStatus(ctx: { get(name: string): unknown }): Observable<unknown>
   try {
     const service = ctx.get(STATUS_SERVICE)
     if (isObservable(service)) return service
-  } catch { /* a host without the split falls through to the field */ }
+  } catch {
+    /* a host without the split falls through to the field */
+  }
   try {
     const uiSession = ctx.get('uiSession') as { sessionStatus?: unknown } | null
     const legacy = uiSession?.sessionStatus
     if (isObservable(legacy)) return legacy
-  } catch { /* 0.2.3+ throws on this read; the service above is the table */ }
+  } catch {
+    /* 0.2.3+ throws on this read; the service above is the table */
+  }
   return undefined
 }
 
@@ -192,10 +196,12 @@ function start(ctx: { get(name: string): unknown }): () => void {
       if (typeof uiWorkspace?.openSession === 'function') {
         return {
           source: 'uiWorkspace.openSession',
-          open: (uiWorkspace.openSession as OpenSession).bind(uiWorkspace)
+          open: (uiWorkspace.openSession as OpenSession).bind(uiWorkspace),
         }
       }
-    } catch { /* a host that publishes neither simply cannot navigate */ }
+    } catch {
+      /* a host that publishes neither simply cannot navigate */
+    }
     return { source: 'none' }
   }
 
@@ -217,7 +223,7 @@ function start(ctx: { get(name: string): unknown }): () => void {
       sessionStatus: statusSource(),
       sessionList: sessions?.list as Observable<unknown> | undefined,
       locale: locale ?? undefined,
-      openSession: resolveNavigation().open
+      openSession: resolveNavigation().open,
     }
   }
 
@@ -235,7 +241,7 @@ function start(ctx: { get(name: string): unknown }): () => void {
     config: () => config,
     focused: windowHasFocus,
     canNotify: () => permission() === 'granted',
-    language: resolvedLanguage
+    language: resolvedLanguage,
   })
 
   // ── delivery ────────────────────────────────────────────────────────────
@@ -259,7 +265,11 @@ function start(ctx: { get(name: string): unknown }): () => void {
    * which a notification click carries.
    */
   function raiseWindow(): void {
-    try { window.focus() } catch { /* focus is best effort */ }
+    try {
+      window.focus()
+    } catch {
+      /* focus is best effort */
+    }
     if (!isDesktopShell()) return
     try {
       const frame = document.createElement('iframe')
@@ -273,7 +283,9 @@ function start(ctx: { get(name: string): unknown }): () => void {
         frame.remove()
       }, RAISE_FRAME_LIFETIME_MS)
       frameTimers.add(timer)
-    } catch { /* a failed raise must never break the click */ }
+    } catch {
+      /* a failed raise must never break the click */
+    }
   }
 
   /**
@@ -287,7 +299,9 @@ function start(ctx: { get(name: string): unknown }): () => void {
   function openSession(sessionId: SessionId): boolean {
     const { source, open } = resolveNavigation()
     if (!open) {
-      console.warn('[dsh-focus-notify] this host publishes no navigation service (sessions.open / uiWorkspace.openSession)')
+      console.warn(
+        '[dsh-focus-notify] this host publishes no navigation service (sessions.open / uiWorkspace.openSession)',
+      )
       return false
     }
     try {
@@ -307,7 +321,7 @@ function start(ctx: { get(name: string): unknown }): () => void {
         body: alert.body,
         tag: alert.tag,
         silent: true, // the plugin owns sound (config.sound)
-        icon: `${location.origin}/favicon.svg`
+        icon: `${location.origin}/favicon.svg`,
       })
     } catch {
       return false
@@ -317,7 +331,11 @@ function start(ctx: { get(name: string): unknown }): () => void {
       counters.clicked += 1
       raiseWindow()
       openSession(alert.sessionId)
-      try { notification.close() } catch { /* already gone */ }
+      try {
+        notification.close()
+      } catch {
+        /* already gone */
+      }
       // Coming back through the notification reads the conversation too: anything
       // still on screen for it (an older tag, a race with the click) goes away.
       dismissSession(alert.sessionId)
@@ -346,7 +364,11 @@ function start(ctx: { get(name: string): unknown }): () => void {
   function dismissSession(sessionId: SessionId): void {
     for (const entry of [...live]) {
       if (entry.alert.sessionId !== sessionId) continue
-      try { entry.notification.close() } catch { /* already gone */ }
+      try {
+        entry.notification.close()
+      } catch {
+        /* already gone */
+      }
       const index = live.indexOf(entry)
       if (index >= 0) live.splice(index, 1)
       counters.dismissed += 1
@@ -367,7 +389,9 @@ function start(ctx: { get(name: string): unknown }): () => void {
   function notify(alert: Alert): void {
     try {
       window.dispatchEvent(new CustomEvent('dsh-focus-notify:alert', { detail: alert }))
-    } catch { /* the event is a convenience, not a contract */ }
+    } catch {
+      /* the event is a convenience, not a contract */
+    }
   }
 
   // ── binding ─────────────────────────────────────────────────────────────
@@ -402,19 +426,28 @@ function start(ctx: { get(name: string): unknown }): () => void {
   }
 
   /** Losing focus is what makes the on-screen conversation's wait eligible. */
-  const onAway = (): void => { if (!disposed) deliver(engine.replay()) }
+  const onAway = (): void => {
+    if (!disposed) deliver(engine.replay())
+  }
 
   /** Regaining focus (or the page coming back) is the manual way back. */
-  const onBack = (): void => { if (!disposed) dismissCurrent() }
+  const onBack = (): void => {
+    if (!disposed) dismissCurrent()
+  }
 
-  const onGesture = (): void => { unlockAudio(); requestPermission() }
+  const onGesture = (): void => {
+    unlockAudio()
+    requestPermission()
+  }
 
   function requestPermission(): void {
     if (disposed) return
     try {
       if (!('Notification' in window)) return
       if (Notification.permission === 'default') void Notification.requestPermission().catch(() => undefined)
-    } catch { /* a denied or unsupported channel stays silent */ }
+    } catch {
+      /* a denied or unsupported channel stays silent */
+    }
   }
 
   bind()
@@ -468,7 +501,7 @@ function start(ctx: { get(name: string): unknown }): () => void {
         navigation: resolveNavigation().source,
         config: { ...config },
         counters: { ...counters },
-        ...engine.snapshot()
+        ...engine.snapshot(),
       }
     },
     test(kind = 'attention') {
@@ -480,14 +513,18 @@ function start(ctx: { get(name: string): unknown }): () => void {
       const target = sessionId ?? engine.currentSessionId()
       if (target === null) return 'no session to open'
       return openSession(target) ? 'opened' : `not opened (navigation=${resolveNavigation().source}, see console)`
-    }
+    },
   }
   ;(window as unknown as { __dshFocusNotify?: RuntimeApi }).__dshFocusNotify = api
 
   return () => {
     disposed = true
     for (const dispose of disposers.splice(0)) {
-      try { dispose() } catch { /* teardown must not throw */ }
+      try {
+        dispose()
+      } catch {
+        /* teardown must not throw */
+      }
     }
     if ((window as unknown as { __dshFocusNotify?: RuntimeApi }).__dshFocusNotify === api) {
       delete (window as unknown as { __dshFocusNotify?: RuntimeApi }).__dshFocusNotify
@@ -502,7 +539,9 @@ function readConfig(): AlertConfig {
   try {
     const raw = window.localStorage?.getItem(CONFIG_KEY) ?? window.localStorage?.getItem(LEGACY_CONFIG_KEY)
     if (raw) Object.assign(stored, JSON.parse(raw) as Partial<AlertConfig>)
-  } catch { /* corrupt or unavailable storage falls back to defaults */ }
+  } catch {
+    /* corrupt or unavailable storage falls back to defaults */
+  }
   return { ...DEFAULTS, ...sanitize(stored) }
 }
 
@@ -523,7 +562,9 @@ function persist(): void {
   try {
     window.localStorage?.setItem(CONFIG_KEY, JSON.stringify(readConfig()))
     window.localStorage?.removeItem(LEGACY_CONFIG_KEY)
-  } catch { /* storage is optional */ }
+  } catch {
+    /* storage is optional */
+  }
 }
 
 function permission(): string {
@@ -543,7 +584,9 @@ function unlockAudio(): void {
     if (!Ctor) return
     audioContext ??= new Ctor()
     if (audioContext.state === 'suspended') void audioContext.resume().catch(() => undefined)
-  } catch { /* no audio is not an error */ }
+  } catch {
+    /* no audio is not an error */
+  }
 }
 
 function chime(kind: Alert['kind']): void {
@@ -564,7 +607,9 @@ function chime(kind: Alert['kind']): void {
       oscillator.start(at)
       oscillator.stop(at + 0.2)
     })
-  } catch { /* a silent chime never breaks an alert */ }
+  } catch {
+    /* a silent chime never breaks an alert */
+  }
 }
 
 /** Re-exported for the type-only consumers of this bundle. */

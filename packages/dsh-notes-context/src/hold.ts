@@ -28,35 +28,35 @@
 
 /** A hold armed by the reminder, as the backend records it. */
 export interface ArmedHold {
-	/** Notebook revision that was current when the reminder went out. */
-	readonly revision: number
-	/** Rollover boundary the hold belongs to, so a later window cannot inherit it. */
-	readonly boundary: number
+  /** Notebook revision that was current when the reminder went out. */
+  readonly revision: number
+  /** Rollover boundary the hold belongs to, so a later window cannot inherit it. */
+  readonly boundary: number
 }
 
 /** What the backend should do with one pressure rollover. */
 export type HoldDecision =
-	/** The writer caught up, or never had to: compact now. */
-	| { readonly action: 'compact'; readonly defers: 0 }
-	/** Postpone this rollover; the write has not landed yet. */
-	| { readonly action: 'hold'; readonly defers: number }
-	/** The budget is spent; compact with whatever notebook exists. */
-	| { readonly action: 'expire'; readonly defers: 0 }
+  /** The writer caught up, or never had to: compact now. */
+  | { readonly action: 'compact'; readonly defers: 0 }
+  /** Postpone this rollover; the write has not landed yet. */
+  | { readonly action: 'hold'; readonly defers: number }
+  /** The budget is spent; compact with whatever notebook exists. */
+  | { readonly action: 'expire'; readonly defers: 0 }
 
 /** Everything {@link decideHold} reads. */
 export interface HoldInputs {
-	/** The armed hold, or `undefined` when none is armed. */
-	readonly hold: ArmedHold | undefined
-	/** The plugin's master switch; off means an armed hold must not postpone anything. */
-	readonly enabled: boolean
-	/** Notebook revision currently on record. */
-	readonly revision: number
-	/** Consecutive rollovers already postponed for this hold. */
-	readonly defers: number
-	/** Budget, from `HOLD_MAX_DEFERS`. */
-	readonly maxDefers: number
-	/** The turn's cancellation signal. */
-	readonly aborted: boolean
+  /** The armed hold, or `undefined` when none is armed. */
+  readonly hold: ArmedHold | undefined
+  /** The plugin's master switch; off means an armed hold must not postpone anything. */
+  readonly enabled: boolean
+  /** Notebook revision currently on record. */
+  readonly revision: number
+  /** Consecutive rollovers already postponed for this hold. */
+  readonly defers: number
+  /** Budget, from `HOLD_MAX_DEFERS`. */
+  readonly maxDefers: number
+  /** The turn's cancellation signal. */
+  readonly aborted: boolean
 }
 
 /**
@@ -75,10 +75,10 @@ export interface HoldInputs {
  * @returns the decision plus the deferral count to store.
  */
 export function decideHold(inputs: HoldInputs): HoldDecision {
-	if (!inputs.enabled || inputs.aborted || inputs.hold === undefined) {
-		return { action: 'compact', defers: 0 }
-	}
-	if (inputs.revision > inputs.hold.revision) return { action: 'compact', defers: 0 }
-	if (inputs.defers >= inputs.maxDefers) return { action: 'expire', defers: 0 }
-	return { action: 'hold', defers: inputs.defers + 1 }
+  if (!inputs.enabled || inputs.aborted || inputs.hold === undefined) {
+    return { action: 'compact', defers: 0 }
+  }
+  if (inputs.revision > inputs.hold.revision) return { action: 'compact', defers: 0 }
+  if (inputs.defers >= inputs.maxDefers) return { action: 'expire', defers: 0 }
+  return { action: 'hold', defers: inputs.defers + 1 }
 }

@@ -37,7 +37,10 @@ test('mounts in a real context, applies schema defaults, and disposes cleanly', 
       ok: boolean
       editable: boolean
       readOnlyReason: string
-      config: { intervalMs: number; gateway: { listenPort: number; listenHost: string; allowCidrs: string[]; enabled: boolean } }
+      config: {
+        intervalMs: number
+        gateway: { listenPort: number; listenHost: string; allowCidrs: string[]; enabled: boolean }
+      }
     }
     assert.equal(body.ok, true)
     assert.equal(body.config.gateway.listenPort, 3090, 'the row config wins over the default')

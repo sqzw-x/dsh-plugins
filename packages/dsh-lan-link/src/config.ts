@@ -79,32 +79,49 @@ export interface Config {
  * descriptions are user-facing: they are what the Plugins page renders.
  */
 export const Config: Schema<Config> = Schema.object({
-  writeFile: Schema.boolean().default(false)
-    .description('Write the launch links to a file on disk. Off by default: the Web settings page shows the same links, and DSH_LAN_LINK carries one into the shell.'),
-  fileName: Schema.string().default('')
-    .description('File the links are written to. Empty uses <profile dir>/lan-link.txt; a relative name is taken from the profile directory.'),
-  intervalMs: Schema.number().default(DEFAULT_INTERVAL_MS)
+  writeFile: Schema.boolean()
+    .default(false)
+    .description(
+      'Write the launch links to a file on disk. Off by default: the Web settings page shows the same links, and DSH_LAN_LINK carries one into the shell.',
+    ),
+  fileName: Schema.string()
+    .default('')
+    .description(
+      'File the links are written to. Empty uses <profile dir>/lan-link.txt; a relative name is taken from the profile directory.',
+    ),
+  intervalMs: Schema.number()
+    .default(DEFAULT_INTERVAL_MS)
     .description('How often the bound port and the local addresses are re-checked, in milliseconds.'),
   gateway: Schema.object({
-    enabled: Schema.boolean().default(false)
-      .description('Serve devices directly on a LAN port, holding this process\'s session so they need no token.'),
-    listenHost: Schema.string().default('0.0.0.0')
+    enabled: Schema.boolean()
+      .default(false)
+      .description("Serve devices directly on a LAN port, holding this process's session so they need no token."),
+    listenHost: Schema.string()
+      .default('0.0.0.0')
       .description('Interface to bind. 0.0.0.0 listens on every interface; 127.0.0.1 keeps it on this machine.'),
-    listenPort: Schema.number().default(DEFAULT_GATEWAY_PORT)
+    listenPort: Schema.number()
+      .default(DEFAULT_GATEWAY_PORT)
       .description('Port devices open. 0 asks the operating system for a free one.'),
-    allowCidrs: Schema.array(Schema.string()).default([])
+    allowCidrs: Schema.array(Schema.string())
+      .default([])
       .description('Client ranges admitted besides loopback, e.g. 192.168.0.0/24. Keep it to a network you own.'),
-    allowLoopback: Schema.boolean().default(true)
-      .description('Whether this machine\'s own loopback clients are admitted.'),
-    username: Schema.string().default('')
+    allowLoopback: Schema.boolean()
+      .default(true)
+      .description("Whether this machine's own loopback clients are admitted."),
+    username: Schema.string()
+      .default('')
       .description('Optional Basic Auth user; active only together with a password.'),
-    password: Schema.string().default('')
+    password: Schema.string()
+      .default('')
       .description('Optional Basic Auth password; active only together with a user.'),
-    injectHostClaim: Schema.boolean().default(true)
+    injectHostClaim: Schema.boolean()
+      .default(true)
       .description('Let the served page render the full host surface instead of the remote-visitor one.'),
-    verifySeam: Schema.boolean().default(true)
+    verifySeam: Schema.boolean()
+      .default(true)
       .description('Check that the served client bundle still reads the host-claim flag, and report it.'),
-  }).default({})
+  })
+    .default({})
     .description('Optional LAN-facing reverse gateway. Off by default.'),
 })
 
@@ -196,12 +213,13 @@ export function readGatewayConfig(raw: unknown): GatewayConfig | undefined {
   const source = raw as Record<string, unknown>
   // 0 is meaningful here: the OS picks a free port (tests, or a deployment
   // that publishes the bound port rather than fixing one).
-  const listenPort = typeof source.listenPort === 'number' &&
+  const listenPort =
+    typeof source.listenPort === 'number' &&
     Number.isSafeInteger(source.listenPort) &&
     source.listenPort >= 0 &&
     source.listenPort <= 65535
-    ? source.listenPort
-    : DEFAULT_GATEWAY_PORT
+      ? source.listenPort
+      : DEFAULT_GATEWAY_PORT
   return {
     listenHost: typeof source.listenHost === 'string' && source.listenHost !== '' ? source.listenHost : '0.0.0.0',
     listenPort,
@@ -212,7 +230,7 @@ export function readGatewayConfig(raw: unknown): GatewayConfig | undefined {
     username: typeof source.username === 'string' ? source.username : '',
     password: typeof source.password === 'string' ? source.password : '',
     injectHostClaim: source.injectHostClaim !== false,
-    verifySeam: source.verifySeam !== false
+    verifySeam: source.verifySeam !== false,
   }
 }
 
@@ -237,13 +255,14 @@ export interface GatewaySettings {
  * @returns every gateway field, defaults included.
  */
 export function readGatewaySettings(raw: unknown): GatewaySettings {
-  const source = raw !== null && typeof raw === 'object' ? raw as Record<string, unknown> : {}
-  const listenPort = typeof source.listenPort === 'number' &&
+  const source = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const listenPort =
+    typeof source.listenPort === 'number' &&
     Number.isSafeInteger(source.listenPort) &&
     source.listenPort >= 0 &&
     source.listenPort <= 65535
-    ? source.listenPort
-    : DEFAULT_GATEWAY_PORT
+      ? source.listenPort
+      : DEFAULT_GATEWAY_PORT
   const username = typeof source.username === 'string' ? source.username : ''
   const password = typeof source.password === 'string' ? source.password : ''
   return {
@@ -256,7 +275,7 @@ export function readGatewaySettings(raw: unknown): GatewaySettings {
     allowLoopback: source.allowLoopback !== false,
     injectHostClaim: source.injectHostClaim !== false,
     verifySeam: source.verifySeam !== false,
-    basicAuth: username !== '' && password !== ''
+    basicAuth: username !== '' && password !== '',
   }
 }
 
@@ -268,17 +287,16 @@ export function readGatewaySettings(raw: unknown): GatewaySettings {
  * @returns normalized options.
  */
 export function readConfig(config: unknown, profile?: ProfileFacts): ResolvedConfig {
-  const source = config !== null && typeof config === 'object' ? config as Record<string, unknown> : {}
+  const source = config !== null && typeof config === 'object' ? (config as Record<string, unknown>) : {}
   const writeFile = source.writeFile === true
   const rawName = typeof source.fileName === 'string' ? source.fileName.trim() : ''
   const fileNameIsExplicit = rawName !== ''
   const name = fileNameIsExplicit ? rawName : DEFAULT_FILE_NAME
   const fileName = isAbsolute(name) ? name : join(stateDirectory(profile), name)
-  const intervalMs = typeof source.intervalMs === 'number' &&
-    Number.isSafeInteger(source.intervalMs) &&
-    source.intervalMs > 0
-    ? source.intervalMs
-    : DEFAULT_INTERVAL_MS
+  const intervalMs =
+    typeof source.intervalMs === 'number' && Number.isSafeInteger(source.intervalMs) && source.intervalMs > 0
+      ? source.intervalMs
+      : DEFAULT_INTERVAL_MS
   return { writeFile, fileName, fileNameIsExplicit, intervalMs, gateway: readGatewayConfig(source.gateway) }
 }
 
@@ -332,7 +350,8 @@ export function readSettingsPatch(input: unknown): { patch?: SettingsPatch; issu
   const gateway: SettingsPatch['gateway'] = {}
   const REJECTED = new Set<string>()
   if (source.enabled !== undefined) {
-    if (typeof source.enabled !== 'boolean') issues.push({ field: 'gateway.enabled', message: 'expected true or false' })
+    if (typeof source.enabled !== 'boolean')
+      issues.push({ field: 'gateway.enabled', message: 'expected true or false' })
     else gateway.enabled = source.enabled
   }
   if (source.listenHost !== undefined) {
@@ -348,11 +367,16 @@ export function readSettingsPatch(input: unknown): { patch?: SettingsPatch; issu
     } else gateway.listenPort = port
   }
   if (source.allowLoopback !== undefined) {
-    if (typeof source.allowLoopback !== 'boolean') issues.push({ field: 'gateway.allowLoopback', message: 'expected true or false' })
+    if (typeof source.allowLoopback !== 'boolean')
+      issues.push({ field: 'gateway.allowLoopback', message: 'expected true or false' })
     else gateway.allowLoopback = source.allowLoopback
   }
   if (source.allowCidrs !== undefined) {
-    const list = Array.isArray(source.allowCidrs) ? source.allowCidrs : typeof source.allowCidrs === 'string' ? source.allowCidrs.split(/[\n,]/) : undefined
+    const list = Array.isArray(source.allowCidrs)
+      ? source.allowCidrs
+      : typeof source.allowCidrs === 'string'
+        ? source.allowCidrs.split(/[\n,]/)
+        : undefined
     if (list === undefined) {
       issues.push({ field: 'gateway.allowCidrs', message: 'expected a list of ranges' })
     } else {

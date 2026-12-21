@@ -16,7 +16,10 @@ DeepSeek Harness（DSH）插件合集，一个 pnpm workspace、一套 CI、一�
 
 ```sh
 pnpm install          # 安装整个 workspace
-pnpm verify           # 全量 typecheck + test（CI 跑的就是这条）
+pnpm verify           # 全量 typecheck + lint + format 检查 + test（CI 跑的就是这条）
+pnpm lint             # 全仓 Oxlint（type-aware，含弃用 API 检查）
+pnpm fmt:check        # 全仓 Oxfmt 格式检查
+pnpm fmt              # 用 Oxfmt 格式化全仓 TS
 pnpm build            # 构建所有带 build 脚本的包
 ```
 

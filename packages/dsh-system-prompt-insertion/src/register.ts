@@ -101,7 +101,7 @@ export class SectionRegistrar {
             const current = this.store.current().sections.find((candidate) => candidate.id === section.id)
             return current?.text ?? ''
           },
-          ...section.interpolate ? {} : { interpolate: false },
+          ...(section.interpolate ? {} : { interpolate: false }),
         })
         this.disposers.push(dispose)
         this.names.push(entry.name)

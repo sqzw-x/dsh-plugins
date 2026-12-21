@@ -85,26 +85,26 @@ const encoder = new TextEncoder()
  * @returns its encoded byte length, never the UTF-16 code-unit count.
  */
 export function notebookBytes(text: string): number {
-	return encoder.encode(text).byteLength
+  return encoder.encode(text).byteLength
 }
 
 /** Raised when a notebook write would exceed `maxNotebookBytes`. */
 export class NotebookTooLargeError extends Error {
-	/** UTF-8 byte length the write attempted. */
-	readonly bytes: number
-	/** Configured bound the write violated. */
-	readonly limit: number
+  /** UTF-8 byte length the write attempted. */
+  readonly bytes: number
+  /** Configured bound the write violated. */
+  readonly limit: number
 
-	/**
-	 * @param bytes - attempted UTF-8 byte length.
-	 * @param limit - configured maximum.
-	 */
-	constructor(bytes: number, limit: number) {
-		super(`notebook is ${bytes} bytes which exceeds the configured maxNotebookBytes of ${limit}`)
-		this.name = 'NotebookTooLargeError'
-		this.bytes = bytes
-		this.limit = limit
-	}
+  /**
+   * @param bytes - attempted UTF-8 byte length.
+   * @param limit - configured maximum.
+   */
+  constructor(bytes: number, limit: number) {
+    super(`notebook is ${bytes} bytes which exceeds the configured maxNotebookBytes of ${limit}`)
+    this.name = 'NotebookTooLargeError'
+    this.bytes = bytes
+    this.limit = limit
+  }
 }
 
 /**
@@ -125,36 +125,36 @@ export class NotebookTooLargeError extends Error {
  *   full either way, and `context_notes` returns it whole.
  */
 export interface NotebookState {
-	/** The notebook text exactly as written. */
-	readonly text: string
-	/** Monotonic revision counter, `1` for the first write. */
-	readonly revision: number
-	/** UTF-8 byte length of {@link text}, recomputed from the text. */
-	readonly bytes: number
-	/** Log position once materialized; `undefined` while still pending delivery. */
-	readonly seq: SessionSeq | undefined
-	/** Whether the revision is on the model-visible surface right now. */
-	readonly visible: boolean
-	/** Whether the revision has reached the session log yet. */
-	readonly materialized: boolean
-	/**
-	 * Whether this answer is the registry's copy of a write made in THIS process,
-	 * rather than a revision recovered from the log.
-	 *
-	 * It is the one signal that distinguishes "the model has already rewritten the
-	 * notebook during this window" from "the newest revision is an older one" when
-	 * the two carry the same text — which is exactly the question the rollover hold
-	 * asks before it decides whether the writer is up to date.
-	 */
-	readonly pending: boolean
-	/**
-	 * Whether {@link revision} is an authoritative counter value. False when the
-	 * only recoverable trace was a requested write (`tool/call` arguments), whose
-	 * revision is an estimate from its ordinal position among the notebook writes
-	 * in the log. Consumers must not mint a new revision from an untrusted value's
-	 * successor without that caveat in mind.
-	 */
-	readonly revisionTrusted: boolean
+  /** The notebook text exactly as written. */
+  readonly text: string
+  /** Monotonic revision counter, `1` for the first write. */
+  readonly revision: number
+  /** UTF-8 byte length of {@link text}, recomputed from the text. */
+  readonly bytes: number
+  /** Log position once materialized; `undefined` while still pending delivery. */
+  readonly seq: SessionSeq | undefined
+  /** Whether the revision is on the model-visible surface right now. */
+  readonly visible: boolean
+  /** Whether the revision has reached the session log yet. */
+  readonly materialized: boolean
+  /**
+   * Whether this answer is the registry's copy of a write made in THIS process,
+   * rather than a revision recovered from the log.
+   *
+   * It is the one signal that distinguishes "the model has already rewritten the
+   * notebook during this window" from "the newest revision is an older one" when
+   * the two carry the same text — which is exactly the question the rollover hold
+   * asks before it decides whether the writer is up to date.
+   */
+  readonly pending: boolean
+  /**
+   * Whether {@link revision} is an authoritative counter value. False when the
+   * only recoverable trace was a requested write (`tool/call` arguments), whose
+   * revision is an estimate from its ordinal position among the notebook writes
+   * in the log. Consumers must not mint a new revision from an untrusted value's
+   * successor without that caveat in mind.
+   */
+  readonly revisionTrusted: boolean
 }
 
 /**
@@ -166,35 +166,35 @@ export interface NotebookState {
  * by content.
  */
 interface NotebookRecord {
-	readonly id: string
-	readonly text: string
-	readonly revision: number
-	readonly bytes: number
+  readonly id: string
+  readonly text: string
+  readonly revision: number
+  readonly bytes: number
 }
 
 /** All per-session state this module keeps. Dies with the session. */
 interface SessionNotebookState {
-	/**
-	 * Bumped by {@link writeNotebook}. A write changes what `latestNotebook`
-	 * answers while changing NEITHER the log (`writeNotebook` does not append) NOR
-	 * the surface, so it is the only signal that can invalidate the memo for that
-	 * window. Without it a write would serve the previous revision until its
-	 * message materialized, corrupting both the rollover projection and every
-	 * reader's `visible` answer.
-	 */
-	version: number
-	/** The newest revision written in this process, if any. */
-	pending: NotebookRecord | undefined
-	/**
-	 * Set when a write is authoritatively known to have FAILED (an over-bound
-	 * rejection). The rejected text still appears in the log as a `tool/call`
-	 * argument, so recovery must not resurrect a revision the plugin already
-	 * refused — which is precisely the case a restart-inside-the-window test
-	 * would otherwise get wrong.
-	 */
-	revisionTombstone: string | undefined
-	/** Memoized last answer and the exact state it was computed from. */
-	memo: { key: string; value: NotebookState | undefined } | undefined
+  /**
+   * Bumped by {@link writeNotebook}. A write changes what `latestNotebook`
+   * answers while changing NEITHER the log (`writeNotebook` does not append) NOR
+   * the surface, so it is the only signal that can invalidate the memo for that
+   * window. Without it a write would serve the previous revision until its
+   * message materialized, corrupting both the rollover projection and every
+   * reader's `visible` answer.
+   */
+  version: number
+  /** The newest revision written in this process, if any. */
+  pending: NotebookRecord | undefined
+  /**
+   * Set when a write is authoritatively known to have FAILED (an over-bound
+   * rejection). The rejected text still appears in the log as a `tool/call`
+   * argument, so recovery must not resurrect a revision the plugin already
+   * refused — which is precisely the case a restart-inside-the-window test
+   * would otherwise get wrong.
+   */
+  revisionTombstone: string | undefined
+  /** Memoized last answer and the exact state it was computed from. */
+  memo: { key: string; value: NotebookState | undefined } | undefined
 }
 
 /** Per-session state. Keyed by the session so it cannot outlive it. */
@@ -202,17 +202,17 @@ const states = new WeakMap<Session, SessionNotebookState>()
 
 /** Read (and lazily create) one session's state. */
 function stateOf(session: Session): SessionNotebookState {
-	let state = states.get(session)
-	if (state === undefined) {
-		state = { version: 0, pending: undefined, revisionTombstone: undefined, memo: undefined }
-		states.set(session, state)
-	}
-	return state
+  let state = states.get(session)
+  if (state === undefined) {
+    state = { version: 0, pending: undefined, revisionTombstone: undefined, memo: undefined }
+    states.set(session, state)
+  }
+  return state
 }
 
 /** Whether a value is a non-null object record. */
 function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === 'object' && value !== null && !Array.isArray(value)
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**
@@ -230,21 +230,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  *   notebook revision.
  */
 function recordFromMessage(data: Record<string, unknown>): NotebookRecord | undefined {
-	const source = data['source']
-	if (!isRecord(source) || source['kind'] !== NOTEBOOK_SOURCE_KIND) return undefined
-	const revision = source['revision']
-	if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) return undefined
-	const id = data['id']
-	if (typeof id !== 'string' || id === '') return undefined
-	const content = data['content']
-	if (!Array.isArray(content) || content.length !== 1) return undefined
-	const block: unknown = content[0]
-	if (!isRecord(block) || block['type'] !== 'text' || typeof block['text'] !== 'string') return undefined
-	// The stored content carries the untrusted-record wrapper (see `writeNotebook`);
-	// the model must get back exactly what it wrote, or a read → edit → write cycle
-	// would append another wrapper every time.
-	const text = unwrapNotebookBlock(block['text'])
-	return { id, text, revision, bytes: notebookBytes(text) }
+  const source = data['source']
+  if (!isRecord(source) || source['kind'] !== NOTEBOOK_SOURCE_KIND) return undefined
+  const revision = source['revision']
+  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) return undefined
+  const id = data['id']
+  if (typeof id !== 'string' || id === '') return undefined
+  const content = data['content']
+  if (!Array.isArray(content) || content.length !== 1) return undefined
+  const block: unknown = content[0]
+  if (!isRecord(block) || block['type'] !== 'text' || typeof block['text'] !== 'string') return undefined
+  // The stored content carries the untrusted-record wrapper (see `writeNotebook`);
+  // the model must get back exactly what it wrote, or a read → edit → write cycle
+  // would append another wrapper every time.
+  const text = unwrapNotebookBlock(block['text'])
+  return { id, text, revision, bytes: notebookBytes(text) }
 }
 
 /**
@@ -258,9 +258,9 @@ function recordFromMessage(data: Record<string, unknown>): NotebookRecord | unde
  * @returns the recovered record, or `undefined`.
  */
 function recordFromEvent(event: SessionEvent): NotebookRecord | undefined {
-	if (event.type !== 'user/message') return undefined
-	const data: unknown = event.data
-	return isRecord(data) ? recordFromMessage(data) : undefined
+  if (event.type !== 'user/message') return undefined
+  const data: unknown = event.data
+  return isRecord(data) ? recordFromMessage(data) : undefined
 }
 
 /**
@@ -275,49 +275,49 @@ function recordFromEvent(event: SessionEvent): NotebookRecord | undefined {
  * @returns the answered call id, or `undefined` for anything but a failed result.
  */
 function rejectedCallId(event: SessionEvent): string | undefined {
-	if (event.type !== 'tool/result') return undefined
-	const data: unknown = event.data
-	if (!isRecord(data)) return undefined
-	const message = data['message']
-	if (!isRecord(message)) return undefined
-	if (message['isError'] !== true) return undefined
-	const callId = message['toolCallId']
-	return typeof callId === 'string' ? callId : undefined
+  if (event.type !== 'tool/result') return undefined
+  const data: unknown = event.data
+  if (!isRecord(data)) return undefined
+  const message = data['message']
+  if (!isRecord(message)) return undefined
+  if (message['isError'] !== true) return undefined
+  const callId = message['toolCallId']
+  return typeof callId === 'string' ? callId : undefined
 }
 
 /** The call id one `tool/result` event answers. */
 function resultCallId(event: SessionEvent): string | undefined {
-	if (event.type !== 'tool/result') return undefined
-	const data: unknown = event.data
-	if (!isRecord(data)) return undefined
-	const message = data['message']
-	if (!isRecord(message)) return undefined
-	const callId = message['toolCallId']
-	return typeof callId === 'string' ? callId : undefined
+  if (event.type !== 'tool/result') return undefined
+  const data: unknown = event.data
+  if (!isRecord(data)) return undefined
+  const message = data['message']
+  if (!isRecord(message)) return undefined
+  const callId = message['toolCallId']
+  return typeof callId === 'string' ? callId : undefined
 }
 
 /** The call id one `tool/call` event answers. */
 function callIdOf(event: SessionEvent): string | undefined {
-	if (event.type !== 'tool/call') return undefined
-	const data: unknown = event.data
-	if (!isRecord(data)) return undefined
-	const callId = data['callId']
-	return typeof callId === 'string' ? callId : undefined
+  if (event.type !== 'tool/call') return undefined
+  const data: unknown = event.data
+  if (!isRecord(data)) return undefined
+  const callId = data['callId']
+  return typeof callId === 'string' ? callId : undefined
 }
 
 /** A revision recovered from the log, plus whether it has been delivered yet. */
 interface LogRecord extends NotebookRecord {
-	/** Seq of the event the revision was recovered from. */
-	readonly seq: SessionSeq
-	/** True for a delivered `user/message`; false for a still-pending inbox splice. */
-	readonly materialized: boolean
-	/**
-	 * False when the revision number could not be trusted — the
-	 * {@link RECOVERY_ARM_TOOL_CALL} arm reads a request, which carries no
-	 * revision. The caller substitutes its own estimate rather than letting an
-	 * invented number collide with the monotone counter.
-	 */
-	readonly revisionTrusted: boolean
+  /** Seq of the event the revision was recovered from. */
+  readonly seq: SessionSeq
+  /** True for a delivered `user/message`; false for a still-pending inbox splice. */
+  readonly materialized: boolean
+  /**
+   * False when the revision number could not be trusted — the
+   * {@link RECOVERY_ARM_TOOL_CALL} arm reads a request, which carries no
+   * revision. The caller substitutes its own estimate rather than letting an
+   * invented number collide with the monotone counter.
+   */
+  readonly revisionTrusted: boolean
 }
 
 /** The two durable pending lists of the agent inbox. */
@@ -325,29 +325,29 @@ const INBOX_TARGETS = ['next-turn', 'next-step'] as const
 
 /** Reconstruct the inbox's pending messages from its splices, up to a seq bound. */
 function inboxAt(events: readonly SessionEvent[], event: SessionEvent): UserMessage[] {
-	const state: Record<(typeof INBOX_TARGETS)[number], UserMessage[]> = { 'next-turn': [], 'next-step': [] }
-	for (let index = 0; index < events.length; index += 1) {
-		const candidate = events[index]
-		if (candidate === undefined) break
-		if (Number(candidate.seq) > Number(event.seq)) break
-		if (candidate.type !== 'agent/inbox/spliced') continue
-		const splice: unknown = candidate.data
-		if (!isRecord(splice)) continue
-		const target = splice['target']
-		if (target !== 'next-turn' && target !== 'next-step') continue
-		const start = splice['start']
-		if (typeof start !== 'number' || !Number.isSafeInteger(start) || start < 0) continue
-		const inserted = splice['inserted']
-		if (!Array.isArray(inserted)) continue
-		const messages: UserMessage[] = []
-		for (const message of inserted) {
-			if (isRecord(message) && typeof message['id'] === 'string') messages.push(message as unknown as UserMessage)
-		}
-		// `removedCount` is absent for a pure insert; mirror the inbox fold's tolerance.
-		const removedCount = typeof splice['removedCount'] === 'number' ? splice['removedCount'] : 0
-		state[target].splice(start, removedCount, ...messages)
-	}
-	return [...state['next-turn'], ...state['next-step']]
+  const state: Record<(typeof INBOX_TARGETS)[number], UserMessage[]> = { 'next-turn': [], 'next-step': [] }
+  for (let index = 0; index < events.length; index += 1) {
+    const candidate = events[index]
+    if (candidate === undefined) break
+    if (Number(candidate.seq) > Number(event.seq)) break
+    if (candidate.type !== 'agent/inbox/spliced') continue
+    const splice: unknown = candidate.data
+    if (!isRecord(splice)) continue
+    const target = splice['target']
+    if (target !== 'next-turn' && target !== 'next-step') continue
+    const start = splice['start']
+    if (typeof start !== 'number' || !Number.isSafeInteger(start) || start < 0) continue
+    const inserted = splice['inserted']
+    if (!Array.isArray(inserted)) continue
+    const messages: UserMessage[] = []
+    for (const message of inserted) {
+      if (isRecord(message) && typeof message['id'] === 'string') messages.push(message as unknown as UserMessage)
+    }
+    // `removedCount` is absent for a pure insert; mirror the inbox fold's tolerance.
+    const removedCount = typeof splice['removedCount'] === 'number' ? splice['removedCount'] : 0
+    state[target].splice(start, removedCount, ...messages)
+  }
+  return [...state['next-turn'], ...state['next-step']]
 }
 
 /**
@@ -383,109 +383,109 @@ function inboxAt(events: readonly SessionEvent[], event: SessionEvent): UserMess
  *   none was ever written or every candidate is malformed.
  */
 function scanLog(events: readonly SessionEvent[]): LogRecord | undefined {
-	/** The newest revision from an authoritative arm, if any. */
-	let authoritative: LogRecord | undefined
-	/**
-	 * The newest revision ACCOUNT seen in a tool result, not yet known to be this
-	 * plugin's: any tool output can quote `Notebook revision N — …` (a
-	 * `context_history` read of an earlier result does exactly that), so an
-	 * account only counts once the call it answers is found to be `context_notes`.
-	 */
-	let accepted: { revision: number; seq: SessionSeq; callId: string | undefined; validated: boolean } | undefined
-	/** The newest requested write, whether or not it was ever accepted. */
-	let requested: { text: string; seq: SessionSeq; callId: string | undefined } | undefined
-	/** Calls whose result failed, so their arguments describe a write that was refused. */
-	const rejected = new Set<string>()
-	for (let index = events.length - 1; index >= 0; index -= 1) {
-		const event = events[index]
-		if (event === undefined) {
-			throw new Error(`notes-context cannot read seq ${String(index)} below the current Session length`)
-		}
-		const delivered = recordFromEvent(event)
-		if (delivered !== undefined) {
-			authoritative ??= { ...delivered, seq: event.seq, materialized: true, revisionTrusted: true }
-			continue
-		}
-		if (event.type === 'agent/inbox/spliced') {
-			const pending = inboxAt(events, event)
-			for (const message of pending) {
-				const data: unknown = message
-				if (!isRecord(data)) continue
-				const source = data['source']
-				if (!isRecord(source) || source['kind'] !== NOTEBOOK_SOURCE_KIND) continue
-				const record = recordFromMessage(data)
-				if (record === undefined) continue
-				authoritative ??= { ...record, seq: event.seq, materialized: false, revisionTrusted: true }
-				break
-			}
-			continue
-		}
-		const failed = rejectedCallId(event)
-		if (failed !== undefined) rejected.add(failed)
-		if (accepted === undefined) {
-			const revision = revisionFromToolResult(event)
-			if (revision !== undefined) accepted = { revision, seq: event.seq, callId: resultCallId(event), validated: false }
-		}
-		if (event.type === 'tool/call') {
-			const callId = callIdOf(event)
-			// The call for a pending account is met later in this backward scan; it is
-			// what tells a real revision account from a quoted one.
-			if (accepted !== undefined && !accepted.validated && callId !== undefined && callId === accepted.callId) {
-				const data: unknown = event.data
-				const name = isRecord(data) ? data['name'] : undefined
-				if (name === CONTEXT_NOTES_TOOL_NAME) accepted.validated = true
-				else accepted = undefined
-			}
-			if (requested === undefined) {
-				if (callId !== undefined && rejected.has(callId)) continue
-				const text = recordFromToolCall(event)
-				if (text !== undefined) requested = { text, seq: event.seq, callId }
-			}
-		}
-	}
+  /** The newest revision from an authoritative arm, if any. */
+  let authoritative: LogRecord | undefined
+  /**
+   * The newest revision ACCOUNT seen in a tool result, not yet known to be this
+   * plugin's: any tool output can quote `Notebook revision N — …` (a
+   * `context_history` read of an earlier result does exactly that), so an
+   * account only counts once the call it answers is found to be `context_notes`.
+   */
+  let accepted: { revision: number; seq: SessionSeq; callId: string | undefined; validated: boolean } | undefined
+  /** The newest requested write, whether or not it was ever accepted. */
+  let requested: { text: string; seq: SessionSeq; callId: string | undefined } | undefined
+  /** Calls whose result failed, so their arguments describe a write that was refused. */
+  const rejected = new Set<string>()
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event === undefined) {
+      throw new Error(`notes-context cannot read seq ${String(index)} below the current Session length`)
+    }
+    const delivered = recordFromEvent(event)
+    if (delivered !== undefined) {
+      authoritative ??= { ...delivered, seq: event.seq, materialized: true, revisionTrusted: true }
+      continue
+    }
+    if (event.type === 'agent/inbox/spliced') {
+      const pending = inboxAt(events, event)
+      for (const message of pending) {
+        const data: unknown = message
+        if (!isRecord(data)) continue
+        const source = data['source']
+        if (!isRecord(source) || source['kind'] !== NOTEBOOK_SOURCE_KIND) continue
+        const record = recordFromMessage(data)
+        if (record === undefined) continue
+        authoritative ??= { ...record, seq: event.seq, materialized: false, revisionTrusted: true }
+        break
+      }
+      continue
+    }
+    const failed = rejectedCallId(event)
+    if (failed !== undefined) rejected.add(failed)
+    if (accepted === undefined) {
+      const revision = revisionFromToolResult(event)
+      if (revision !== undefined) accepted = { revision, seq: event.seq, callId: resultCallId(event), validated: false }
+    }
+    if (event.type === 'tool/call') {
+      const callId = callIdOf(event)
+      // The call for a pending account is met later in this backward scan; it is
+      // what tells a real revision account from a quoted one.
+      if (accepted !== undefined && !accepted.validated && callId !== undefined && callId === accepted.callId) {
+        const data: unknown = event.data
+        const name = isRecord(data) ? data['name'] : undefined
+        if (name === CONTEXT_NOTES_TOOL_NAME) accepted.validated = true
+        else accepted = undefined
+      }
+      if (requested === undefined) {
+        if (callId !== undefined && rejected.has(callId)) continue
+        const text = recordFromToolCall(event)
+        if (text !== undefined) requested = { text, seq: event.seq, callId }
+      }
+    }
+  }
 
-	// Precedence, highest first:
-	//   1. a delivered `user/message` (authoritative content AND revision)
-	//   2. a pending `agent/inbox/spliced` (authoritative content AND revision)
-	//   3. a `tool/result` carrying a `Notebook revision N` account — an accepted
-	//      write: authoritative revision, but the text is not in the result
-	//   4. a `tool/call` argument — the request only: authoritatively the text, but
-	//      NO trustworthy revision, and no proof the write was accepted. A request
-	//      whose paired result failed is skipped entirely: its text describes a
-	//      write the plugin refused.
-	//
-	// (4) is used when the newest thing in the log is a request with no accepted
-	// result after it, which is exactly the crash-inside-the-window case.
-	if (authoritative !== undefined) return authoritative
-	if (requested === undefined) return undefined
-	// An account whose owning call was never seen (a malformed log, or a span that
-	// lost the call) is not evidence of anything.
-	if (accepted !== undefined && !accepted.validated) accepted = undefined
-	const base = {
-		id: '',
-		text: requested.text,
-		bytes: notebookBytes(requested.text),
-		seq: requested.seq,
-		materialized: false,
-	}
-	// The request's own result carries this write's revision account: the text is
-	// durable in the argument and the revision is durable in the result, so the
-	// pair is the complete record and the revision is authoritative.
-	if (accepted !== undefined && accepted.callId === requested.callId) {
-		return { ...base, revision: accepted.revision, revisionTrusted: true }
-	}
-	// Otherwise the text is the only durable fact: report it with the successor
-	// revision, flagged untrusted. Returning nothing here would lose a notebook
-	// the log still holds, and `writeNotebook` never lets an untrusted number feed
-	// allocation, so the flag stays honest.
-	return { ...base, revision: (accepted?.revision ?? 0) + 1, revisionTrusted: false }
-	// An accepted write with nothing newer. Its revision is authoritative, but the
-	// RESULT does not carry the notebook text — that lived in the deferred message,
-	// which was discarded before delivery. Reporting a revision with empty content
-	// would claim the notebook is empty, which is a different and false statement,
-	// so no state is returned; the revision is still honoured by
-	// {@link trustedRevision}, which reads `accepted` directly.
-	return undefined
+  // Precedence, highest first:
+  //   1. a delivered `user/message` (authoritative content AND revision)
+  //   2. a pending `agent/inbox/spliced` (authoritative content AND revision)
+  //   3. a `tool/result` carrying a `Notebook revision N` account — an accepted
+  //      write: authoritative revision, but the text is not in the result
+  //   4. a `tool/call` argument — the request only: authoritatively the text, but
+  //      NO trustworthy revision, and no proof the write was accepted. A request
+  //      whose paired result failed is skipped entirely: its text describes a
+  //      write the plugin refused.
+  //
+  // (4) is used when the newest thing in the log is a request with no accepted
+  // result after it, which is exactly the crash-inside-the-window case.
+  if (authoritative !== undefined) return authoritative
+  if (requested === undefined) return undefined
+  // An account whose owning call was never seen (a malformed log, or a span that
+  // lost the call) is not evidence of anything.
+  if (accepted !== undefined && !accepted.validated) accepted = undefined
+  const base = {
+    id: '',
+    text: requested.text,
+    bytes: notebookBytes(requested.text),
+    seq: requested.seq,
+    materialized: false,
+  }
+  // The request's own result carries this write's revision account: the text is
+  // durable in the argument and the revision is durable in the result, so the
+  // pair is the complete record and the revision is authoritative.
+  if (accepted !== undefined && accepted.callId === requested.callId) {
+    return { ...base, revision: accepted.revision, revisionTrusted: true }
+  }
+  // Otherwise the text is the only durable fact: report it with the successor
+  // revision, flagged untrusted. Returning nothing here would lose a notebook
+  // the log still holds, and `writeNotebook` never lets an untrusted number feed
+  // allocation, so the flag stays honest.
+  return { ...base, revision: (accepted?.revision ?? 0) + 1, revisionTrusted: false }
+  // An accepted write with nothing newer. Its revision is authoritative, but the
+  // RESULT does not carry the notebook text — that lived in the deferred message,
+  // which was discarded before delivery. Reporting a revision with empty content
+  // would claim the notebook is empty, which is a different and false statement,
+  // so no state is returned; the revision is still honoured by
+  // {@link trustedRevision}, which reads `accepted` directly.
+  return undefined
 }
 
 /**
@@ -509,50 +509,50 @@ function scanLog(events: readonly SessionEvent[]): LogRecord | undefined {
  * @returns the highest revision known to have been issued; the next is this + 1.
  */
 function trustedRevision(session: Session, events: readonly SessionEvent[]): number {
-	let log = 0
-	/** Unvalidated accounts, newest first, with the call each one answers. */
-	const accounts: { revision: number; callId: string | undefined }[] = []
-	for (let index = events.length - 1; index >= 0; index -= 1) {
-		const event = events[index]
-		if (event === undefined) break
-		const delivered = recordFromEvent(event)
-		if (delivered !== undefined) {
-			log = Math.max(log, delivered.revision)
-			break
-		}
-		if (event.type === 'agent/inbox/spliced') {
-			let found = 0
-			for (const message of inboxAt(events, event)) {
-				const data: unknown = message
-				if (!isRecord(data)) continue
-				const source = data['source']
-				if (!isRecord(source) || source['kind'] !== NOTEBOOK_SOURCE_KIND) continue
-				const record = recordFromMessage(data)
-				if (record !== undefined) found = Math.max(found, record.revision)
-			}
-			if (found > 0) {
-				log = Math.max(log, found)
-				break
-			}
-		}
-		const account = revisionFromToolResult(event)
-		if (account !== undefined) accounts.push({ revision: account, callId: resultCallId(event) })
-		if (event.type === 'tool/call') {
-			const callId = callIdOf(event)
-			const data: unknown = event.data
-			if (callId !== undefined && isRecord(data) && data['name'] === CONTEXT_NOTES_TOOL_NAME) {
-				// Accounts were collected newest first, and a call always precedes its own
-				// result, so the first account whose call is met here is the newest
-				// validated one.
-				const known = accounts.find((candidate) => candidate.callId === callId)
-				if (known !== undefined) {
-					log = Math.max(log, known.revision)
-					break
-				}
-			}
-		}
-	}
-	return Math.max(log, stateOf(session).pending?.revision ?? 0)
+  let log = 0
+  /** Unvalidated accounts, newest first, with the call each one answers. */
+  const accounts: { revision: number; callId: string | undefined }[] = []
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event === undefined) break
+    const delivered = recordFromEvent(event)
+    if (delivered !== undefined) {
+      log = Math.max(log, delivered.revision)
+      break
+    }
+    if (event.type === 'agent/inbox/spliced') {
+      let found = 0
+      for (const message of inboxAt(events, event)) {
+        const data: unknown = message
+        if (!isRecord(data)) continue
+        const source = data['source']
+        if (!isRecord(source) || source['kind'] !== NOTEBOOK_SOURCE_KIND) continue
+        const record = recordFromMessage(data)
+        if (record !== undefined) found = Math.max(found, record.revision)
+      }
+      if (found > 0) {
+        log = Math.max(log, found)
+        break
+      }
+    }
+    const account = revisionFromToolResult(event)
+    if (account !== undefined) accounts.push({ revision: account, callId: resultCallId(event) })
+    if (event.type === 'tool/call') {
+      const callId = callIdOf(event)
+      const data: unknown = event.data
+      if (callId !== undefined && isRecord(data) && data['name'] === CONTEXT_NOTES_TOOL_NAME) {
+        // Accounts were collected newest first, and a call always precedes its own
+        // result, so the first account whose call is met here is the newest
+        // validated one.
+        const known = accounts.find((candidate) => candidate.callId === callId)
+        if (known !== undefined) {
+          log = Math.max(log, known.revision)
+          break
+        }
+      }
+    }
+  }
+  return Math.max(log, stateOf(session).pending?.revision ?? 0)
 }
 
 /**
@@ -577,22 +577,22 @@ const REVISION_ACCOUNT = /Notebook revision (\d+) —/
  * @returns the recorded revision, or `undefined` when this result records none.
  */
 function revisionFromToolResult(event: SessionEvent): number | undefined {
-	if (event.type !== 'tool/result') return undefined
-	const data: unknown = event.data
-	if (!isRecord(data)) return undefined
-	const message = data['message']
-	if (!isRecord(message)) return undefined
-	const content = message['content']
-	if (!Array.isArray(content)) return undefined
-	for (const block of content) {
-		if (!isRecord(block) || block['type'] !== 'text' || typeof block['text'] !== 'string') continue
-		const match = REVISION_ACCOUNT.exec(block['text'])
-		const digits = match?.[1]
-		if (digits === undefined) continue
-		const revision = Number(digits)
-		if (Number.isSafeInteger(revision) && revision >= 1) return revision
-	}
-	return undefined
+  if (event.type !== 'tool/result') return undefined
+  const data: unknown = event.data
+  if (!isRecord(data)) return undefined
+  const message = data['message']
+  if (!isRecord(message)) return undefined
+  const content = message['content']
+  if (!Array.isArray(content)) return undefined
+  for (const block of content) {
+    if (!isRecord(block) || block['type'] !== 'text' || typeof block['text'] !== 'string') continue
+    const match = REVISION_ACCOUNT.exec(block['text'])
+    const digits = match?.[1]
+    if (digits === undefined) continue
+    const revision = Number(digits)
+    if (Number.isSafeInteger(revision) && revision >= 1) return revision
+  }
+  return undefined
 }
 
 /**
@@ -611,20 +611,20 @@ function revisionFromToolResult(event: SessionEvent): number | undefined {
  * @returns the requested text, or `undefined` when this is not a notebook write.
  */
 function recordFromToolCall(event: SessionEvent): string | undefined {
-	if (event.type !== 'tool/call') return undefined
-	const data: unknown = event.data
-	if (!isRecord(data)) return undefined
-	if (data['name'] !== CONTEXT_NOTES_TOOL_NAME) return undefined
-	const raw = data['arguments']
-	if (typeof raw !== 'string') return undefined
-	try {
-		const parsed: unknown = JSON.parse(raw)
-		if (!isRecord(parsed)) return undefined
-		const text = parsed['text']
-		return typeof text === 'string' ? text : undefined
-	} catch {
-		return undefined
-	}
+  if (event.type !== 'tool/call') return undefined
+  const data: unknown = event.data
+  if (!isRecord(data)) return undefined
+  if (data['name'] !== CONTEXT_NOTES_TOOL_NAME) return undefined
+  const raw = data['arguments']
+  if (typeof raw !== 'string') return undefined
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!isRecord(parsed)) return undefined
+    const text = parsed['text']
+    return typeof text === 'string' ? text : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -665,26 +665,26 @@ function recordFromToolCall(event: SessionEvent): string | undefined {
  * @returns the newest state, or `undefined` when no revision exists.
  */
 function notebookMemoKey(session: Session, state: SessionNotebookState): string {
-	return `${String(session.seq)}:${String(session.surface.contentGeneration)}:${String(state.version)}`
+  return `${String(session.seq)}:${String(session.surface.contentGeneration)}:${String(state.version)}`
 }
 
 export async function latestNotebook(session: Session): Promise<NotebookState | undefined> {
-	const state = stateOf(session)
-	const before = notebookMemoKey(session, state)
-	const memo = state.memo
-	if (memo !== undefined && memo.key === before) return memo.value
-	const events = await readSessionSnapshot(session)
-	// The snapshot is captured synchronously by the host when the read starts, but
-	// we only resume a microtask later. If anything that can change the answer moved
-	// in between, discard this snapshot and read again instead of memoizing a stale
-	// value under the current key.
-	const after = notebookMemoKey(session, state)
-	if (after !== before) return await latestNotebook(session)
-	const hit = state.memo
-	if (hit !== undefined && hit.key === after) return hit.value
-	const value = resolveNotebook(session, state, events)
-	state.memo = { key: after, value }
-	return value
+  const state = stateOf(session)
+  const before = notebookMemoKey(session, state)
+  const memo = state.memo
+  if (memo !== undefined && memo.key === before) return memo.value
+  const events = await readSessionSnapshot(session)
+  // The snapshot is captured synchronously by the host when the read starts, but
+  // we only resume a microtask later. If anything that can change the answer moved
+  // in between, discard this snapshot and read again instead of memoizing a stale
+  // value under the current key.
+  const after = notebookMemoKey(session, state)
+  if (after !== before) return await latestNotebook(session)
+  const hit = state.memo
+  if (hit !== undefined && hit.key === after) return hit.value
+  const value = resolveNotebook(session, state, events)
+  state.memo = { key: after, value }
+  return value
 }
 
 /**
@@ -695,54 +695,58 @@ export async function latestNotebook(session: Session): Promise<NotebookState | 
  * @param events - the snapshot that produced the memo key's seq.
  * @returns the newest state, or `undefined` when no revision exists.
  */
-function resolveNotebook(session: Session, state: SessionNotebookState, events: readonly SessionEvent[]): NotebookState | undefined {
-	const newest = scanLog(events)
-	const pending = state.pending
-	if (pending !== undefined) {
-		if (newest !== undefined && newest.id === pending.id) {
-			// The deferred context is durable; the log is now authoritative.
-			state.pending = undefined
-		} else if (newest !== undefined && newest.revisionTrusted && newest.revision >= pending.revision) {
-			// A newer revision reached the log without going through this process
-			// (a resume, or another writer); the registry entry is stale.
-			state.pending = undefined
-		} else if (newest !== undefined && !newest.revisionTrusted) {
-			// The registry entry predates this process's view of the log; the
-			// recovered request is newer. Superseded.
-			state.pending = undefined
-		} else {
-			// The registry holds the only copy, or the newest revision.
-			return {
-				text: pending.text,
-				revision: pending.revision,
-				bytes: pending.bytes,
-				seq: undefined,
-				visible: false,
-				materialized: false,
-				pending: true,
-				revisionTrusted: true,
-			}
-		}
-	}
-	if (newest === undefined) return undefined
-	if (state.revisionTombstone !== undefined && newest.text === state.revisionTombstone) {
-		// The only recoverable write is one this process already rejected. Truthfully
-		// report that no notebook exists rather than resurrect it; the model must
-		// issue a whole new (smaller) write.
-		return undefined
-	}
-	return {
-		text: newest.text,
-		revision: newest.revision,
-		bytes: newest.bytes,
-		seq: newest.seq,
-		// A still-pending splice is not on the surface; only a delivered message
-		// can be, and shadowing is reported truthfully from surface membership.
-		visible: newest.materialized && new Set<number>(session.surface.nodes).has(newest.seq),
-		materialized: newest.materialized,
-		pending: false,
-		revisionTrusted: newest.revisionTrusted,
-	}
+function resolveNotebook(
+  session: Session,
+  state: SessionNotebookState,
+  events: readonly SessionEvent[],
+): NotebookState | undefined {
+  const newest = scanLog(events)
+  const pending = state.pending
+  if (pending !== undefined) {
+    if (newest !== undefined && newest.id === pending.id) {
+      // The deferred context is durable; the log is now authoritative.
+      state.pending = undefined
+    } else if (newest !== undefined && newest.revisionTrusted && newest.revision >= pending.revision) {
+      // A newer revision reached the log without going through this process
+      // (a resume, or another writer); the registry entry is stale.
+      state.pending = undefined
+    } else if (newest !== undefined && !newest.revisionTrusted) {
+      // The registry entry predates this process's view of the log; the
+      // recovered request is newer. Superseded.
+      state.pending = undefined
+    } else {
+      // The registry holds the only copy, or the newest revision.
+      return {
+        text: pending.text,
+        revision: pending.revision,
+        bytes: pending.bytes,
+        seq: undefined,
+        visible: false,
+        materialized: false,
+        pending: true,
+        revisionTrusted: true,
+      }
+    }
+  }
+  if (newest === undefined) return undefined
+  if (state.revisionTombstone !== undefined && newest.text === state.revisionTombstone) {
+    // The only recoverable write is one this process already rejected. Truthfully
+    // report that no notebook exists rather than resurrect it; the model must
+    // issue a whole new (smaller) write.
+    return undefined
+  }
+  return {
+    text: newest.text,
+    revision: newest.revision,
+    bytes: newest.bytes,
+    seq: newest.seq,
+    // A still-pending splice is not on the surface; only a delivered message
+    // can be, and shadowing is reported truthfully from surface membership.
+    visible: newest.materialized && new Set<number>(session.surface.nodes).has(newest.seq),
+    materialized: newest.materialized,
+    pending: false,
+    revisionTrusted: newest.revisionTrusted,
+  }
 }
 
 /**
@@ -752,13 +756,13 @@ function resolveNotebook(session: Session, state: SessionNotebookState, events: 
  * @returns the notebook text, or `undefined` when no revision exists.
  */
 export async function latestNotebookText(session: Session): Promise<string | undefined> {
-	return (await latestNotebook(session))?.text
+  return (await latestNotebook(session))?.text
 }
 
 /** Inputs for {@link writeNotebook}. */
 export interface WriteNotebookOptions {
-	/** Reject writes longer than this many UTF-8 bytes. */
-	readonly maxNotebookBytes: number
+  /** Reject writes longer than this many UTF-8 bytes. */
+  readonly maxNotebookBytes: number
 }
 
 /**
@@ -769,14 +773,14 @@ export interface WriteNotebookOptions {
  * notebook revision (used by callers that want one, and by tests).
  */
 export interface PendingNotebook {
-	/** The complete replacement text. */
-	readonly text: string
-	/** Monotonic revision number allocated for this write. */
-	readonly revision: number
-	/** UTF-8 byte length of {@link text}. */
-	readonly bytes: number
-	/** The identified message to defer; carries the plugin-owned source kind. */
-	readonly message: UserMessage
+  /** The complete replacement text. */
+  readonly text: string
+  /** Monotonic revision number allocated for this write. */
+  readonly revision: number
+  /** UTF-8 byte length of {@link text}. */
+  readonly bytes: number
+  /** The identified message to defer; carries the plugin-owned source kind. */
+  readonly message: UserMessage
 }
 
 /**
@@ -793,9 +797,9 @@ export interface PendingNotebook {
  * @param text - the text that was rejected.
  */
 export function markNotebookWriteRejected(session: Session, text: string): void {
-	const state = stateOf(session)
-	state.revisionTombstone = text
-	state.version += 1
+  const state = stateOf(session)
+  state.revisionTombstone = text
+  state.version += 1
 }
 
 /**
@@ -819,36 +823,40 @@ export function markNotebookWriteRejected(session: Session, text: string): void 
  * @returns the validated revision and its canonical message.
  * @throws {NotebookTooLargeError} when `text` exceeds `options.maxNotebookBytes`.
  */
-export async function writeNotebook(session: Session, text: string, options: WriteNotebookOptions): Promise<PendingNotebook> {
-	const bytes = notebookBytes(text)
-	if (bytes > options.maxNotebookBytes) throw new NotebookTooLargeError(bytes, options.maxNotebookBytes)
-	const state = stateOf(session)
-	for (;;) {
-		// Revision allocation is a read-then-write. The snapshot is captured at
-		// the start of `readEvents`, but waiting for its promise is still an await
-		// boundary: only commit if the session log, surface and pending write are
-		// all unchanged while it was in flight. Otherwise re-read and try again.
-		const before = notebookMemoKey(session, state)
-		const events = await readSessionSnapshot(session)
-		if (notebookMemoKey(session, state) !== before) continue
-		const revision = trustedRevision(session, events) + 1
-		const message: UserMessage = createUserMessage({
-			// The wrapper is applied HERE, where the notebook is stored, because the
-			// warning must travel with the text as it is replayed to the model at a
-			// later step boundary. Without it the deferred materialization is raw
-			// model-authored text arriving as an apparent user instruction — the exact
-			// injection conduit the warning exists to defuse.
-			content: [{ type: 'text', text: notebookBlock(text) }],
-			source: { kind: NOTEBOOK_SOURCE_KIND, revision },
-		})
-		state.pending = { id: String(message.id), text, revision, bytes }
-		// An accepted write supersedes an earlier rejection of the same text.
-		if (state.revisionTombstone === text) state.revisionTombstone = undefined
-		// Invalidate the memo: this write changes what `latestNotebook` answers while
-		// changing neither the log nor the surface.
-		state.version += 1
-		return { text, revision, bytes, message }
-	}
+export async function writeNotebook(
+  session: Session,
+  text: string,
+  options: WriteNotebookOptions,
+): Promise<PendingNotebook> {
+  const bytes = notebookBytes(text)
+  if (bytes > options.maxNotebookBytes) throw new NotebookTooLargeError(bytes, options.maxNotebookBytes)
+  const state = stateOf(session)
+  for (;;) {
+    // Revision allocation is a read-then-write. The snapshot is captured at
+    // the start of `readEvents`, but waiting for its promise is still an await
+    // boundary: only commit if the session log, surface and pending write are
+    // all unchanged while it was in flight. Otherwise re-read and try again.
+    const before = notebookMemoKey(session, state)
+    const events = await readSessionSnapshot(session)
+    if (notebookMemoKey(session, state) !== before) continue
+    const revision = trustedRevision(session, events) + 1
+    const message: UserMessage = createUserMessage({
+      // The wrapper is applied HERE, where the notebook is stored, because the
+      // warning must travel with the text as it is replayed to the model at a
+      // later step boundary. Without it the deferred materialization is raw
+      // model-authored text arriving as an apparent user instruction — the exact
+      // injection conduit the warning exists to defuse.
+      content: [{ type: 'text', text: notebookBlock(text) }],
+      source: { kind: NOTEBOOK_SOURCE_KIND, revision },
+    })
+    state.pending = { id: String(message.id), text, revision, bytes }
+    // An accepted write supersedes an earlier rejection of the same text.
+    if (state.revisionTombstone === text) state.revisionTombstone = undefined
+    // Invalidate the memo: this write changes what `latestNotebook` answers while
+    // changing neither the log nor the surface.
+    state.version += 1
+    return { text, revision, bytes, message }
+  }
 }
 
 /**
@@ -859,5 +867,5 @@ export async function writeNotebook(session: Session, text: string, options: Wri
  *   when no revision exists.
  */
 export async function latestNotebookSeq(session: Session): Promise<SessionSeq | undefined> {
-	return (await latestNotebook(session))?.seq
+  return (await latestNotebook(session))?.seq
 }

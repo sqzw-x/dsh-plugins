@@ -44,13 +44,13 @@
  * sections; dropping one tells the reader the section was empty.
  */
 export const NOTEBOOK_SECTIONS = [
-	'## Current Task — what the user asked for, in their words where the wording matters',
-	'## State — what is done, verified, or still assumed; what was reverted',
-	'## Files — exact paths, what changed, what still needs changing',
-	'## Decisions — choices, their reasons, constraints, corrections the user made',
-	'## Open Problems — errors verbatim, what was tried, what is blocked',
-	'## Next Steps — the immediate next action',
-	'## Pointers — #seq ranges worth re-reading in full instead of copying here',
+  '## Current Task — what the user asked for, in their words where the wording matters',
+  '## State — what is done, verified, or still assumed; what was reverted',
+  '## Files — exact paths, what changed, what still needs changing',
+  '## Decisions — choices, their reasons, constraints, corrections the user made',
+  '## Open Problems — errors verbatim, what was tried, what is blocked',
+  '## Next Steps — the immediate next action',
+  '## Pointers — #seq ranges worth re-reading in full instead of copying here',
 ] as const
 
 /** The skeleton as one block, ready to embed in a reminder. */
@@ -63,8 +63,8 @@ const SECTION_BLOCK = NOTEBOOK_SECTIONS.join('\n')
  * than the tokens it saved.
  */
 const FIDELITY_RULES = [
-	'Terse bullets, not prose. Keep exact paths, commands, error strings, identifiers, numbers, and the user\'s own corrections word for word.',
-	'The notebook REPLACES the previous one — carry forward what is still true, drop what is stale, never append.',
+  "Terse bullets, not prose. Keep exact paths, commands, error strings, identifiers, numbers, and the user's own corrections word for word.",
+  'The notebook REPLACES the previous one — carry forward what is still true, drop what is stale, never append.',
 ].join('\n')
 
 /**
@@ -75,14 +75,14 @@ const FIDELITY_RULES = [
  * does not state them twice.
  */
 export const NOTEBOOK_TOOL_DESCRIPTION = [
-	'Your persistent notebook: the notes that carry this task across a context rollover.',
-	'When the conversation grows past the window, older messages are replaced by one checkpoint built from this text — everything from that span stops being visible until you read it back with context_history. So write it the way you would brief a competent colleague who has the last few thousand tokens of this conversation and nothing else.',
-	'',
-	'Cover, as terse bullets:',
-	SECTION_BLOCK,
-	'',
-	FIDELITY_RULES,
-	'Prefer a `#seq` pointer over a copied log or file body: the log is still readable, and a pointer does not go stale.',
+  'Your persistent notebook: the notes that carry this task across a context rollover.',
+  'When the conversation grows past the window, older messages are replaced by one checkpoint built from this text — everything from that span stops being visible until you read it back with context_history. So write it the way you would brief a competent colleague who has the last few thousand tokens of this conversation and nothing else.',
+  '',
+  'Cover, as terse bullets:',
+  SECTION_BLOCK,
+  '',
+  FIDELITY_RULES,
+  'Prefer a `#seq` pointer over a copied log or file body: the log is still readable, and a pointer does not go stale.',
 ].join('\n')
 
 /**
@@ -117,25 +117,25 @@ export type ReminderKind = 'hold' | 'nudge'
  * @returns the reminder text, unwrapped: the caller frames it as its own message.
  */
 export function reminderText(kind: ReminderKind, maxBytes: number): string {
-	if (kind === 'nudge') {
-		return [
-			'<context-window-reminder>',
-			'Compaction is still held: the notebook has not been rewritten since the rollover became due.',
-			`Call context_notes now with the complete replacement text (limit ${String(maxBytes)} bytes).`,
-			'</context-window-reminder>',
-		].join('\n')
-	}
-	return [
-		'<context-window-reminder>',
-		'Your context is over the rollover threshold and compaction is being HELD for you.',
-		'The next step will replace everything older than the recent tail with one checkpoint built from your notebook, and this is the last step before that happens.',
-		'Anything not written below — and not cited by a `#seq` pointer into context_history — stops being visible to you after this step.',
-		'',
-		`Call context_notes now with the complete replacement text (limit ${String(maxBytes)} bytes), then continue the task. This is not optional: the rollover waits for this call.`,
-		'',
-		SECTION_BLOCK,
-		'',
-		FIDELITY_RULES,
-		'</context-window-reminder>',
-	].join('\n')
+  if (kind === 'nudge') {
+    return [
+      '<context-window-reminder>',
+      'Compaction is still held: the notebook has not been rewritten since the rollover became due.',
+      `Call context_notes now with the complete replacement text (limit ${String(maxBytes)} bytes).`,
+      '</context-window-reminder>',
+    ].join('\n')
+  }
+  return [
+    '<context-window-reminder>',
+    'Your context is over the rollover threshold and compaction is being HELD for you.',
+    'The next step will replace everything older than the recent tail with one checkpoint built from your notebook, and this is the last step before that happens.',
+    'Anything not written below — and not cited by a `#seq` pointer into context_history — stops being visible to you after this step.',
+    '',
+    `Call context_notes now with the complete replacement text (limit ${String(maxBytes)} bytes), then continue the task. This is not optional: the rollover waits for this call.`,
+    '',
+    SECTION_BLOCK,
+    '',
+    FIDELITY_RULES,
+    '</context-window-reminder>',
+  ].join('\n')
 }

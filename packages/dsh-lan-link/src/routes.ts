@@ -55,8 +55,6 @@ export interface RouteDeps {
   }
 }
 
-
-
 /** One JSON response envelope. */
 type Envelope = Record<string, unknown>
 
@@ -72,7 +70,7 @@ function sendJson(res: ServerResponse, status: number, payload: Envelope): void 
 function reject(res: ServerResponse, status: number, code: string, message: string, issues?: SettingsIssue[]): void {
   sendJson(res, status, {
     ok: false,
-    error: { code, message, ...issues === undefined ? {} : { issues } }
+    error: { code, message, ...(issues === undefined ? {} : { issues }) },
   })
 }
 
@@ -100,7 +98,8 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   for await (const chunk of req) {
     const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer)
     total += buffer.length
-    if (total > MAX_BODY_BYTES) throw Object.assign(new Error('request body is too large'), { status: 413, code: 'too-large' })
+    if (total > MAX_BODY_BYTES)
+      throw Object.assign(new Error('request body is too large'), { status: 413, code: 'too-large' })
     chunks.push(buffer)
   }
   const text = Buffer.concat(chunks).toString('utf8')
@@ -142,8 +141,10 @@ function configHandler(deps: RouteDeps) {
     try {
       body = await readJsonBody(req)
     } catch (error) {
-      const status = typeof (error as { status?: unknown }).status === 'number' ? (error as { status: number }).status : 400
-      const code = typeof (error as { code?: unknown }).code === 'string' ? (error as { code: string }).code : 'invalid-body'
+      const status =
+        typeof (error as { status?: unknown }).status === 'number' ? (error as { status: number }).status : 400
+      const code =
+        typeof (error as { code?: unknown }).code === 'string' ? (error as { code: string }).code : 'invalid-body'
       return reject(res, status, code, error instanceof Error ? error.message : String(error))
     }
     const { patch, issues } = readSettingsPatch(body)

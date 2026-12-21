@@ -91,34 +91,30 @@ export { NotesCompactionEngine } from './engine.ts'
 export { adoptNotesBackend, effectiveNotesBackend } from './adopt.ts'
 export { scopedCompactionFor, untraced } from './preset.ts'
 export {
-	asPressurePolicySource,
-	readPressurePolicy,
-	resolveThresholdTokens,
-	type PressurePolicy,
-	type PressurePolicyOverride,
-	type PressurePolicySource,
+  asPressurePolicySource,
+  readPressurePolicy,
+  resolveThresholdTokens,
+  type PressurePolicy,
+  type PressurePolicyOverride,
+  type PressurePolicySource,
 } from './engine.ts'
 export { Config, type ResolvedPluginConfig } from './schema.ts'
-export {
-	DEFAULT_ROLLOVER_TEMPLATE,
-	baseEngineConfig,
-	resolveReserveTokens,
-} from './config.ts'
+export { DEFAULT_ROLLOVER_TEMPLATE, baseEngineConfig, resolveReserveTokens } from './config.ts'
 export { NOTEBOOK_SECTIONS, NOTEBOOK_TOOL_DESCRIPTION, reminderText } from './brief.ts'
 export type { ReminderKind } from './brief.ts'
 export { decideHold } from './hold.ts'
 export type { ArmedHold, HoldDecision, HoldInputs } from './hold.ts'
 export { registerNotesReminder } from './reminder.ts'
 export {
-	latestNotebook,
-	latestNotebookSeq,
-	writeNotebook,
-	notebookBytes,
-	markNotebookWriteRejected,
-	NotebookTooLargeError,
-	CONTEXT_NOTES_TOOL_NAME,
-	type NotebookState,
-	type PendingNotebook,
+  latestNotebook,
+  latestNotebookSeq,
+  writeNotebook,
+  notebookBytes,
+  markNotebookWriteRejected,
+  NotebookTooLargeError,
+  CONTEXT_NOTES_TOOL_NAME,
+  type NotebookState,
+  type PendingNotebook,
 } from './notebook.ts'
 export { notebookBlock, notebookMessage, reminderMessage, unwrapNotebookBlock } from './inject.ts'
 export { CONTEXT_NOTES_TOOL, CONTEXT_HISTORY_TOOL, readHistory } from './tools.ts'
@@ -149,27 +145,27 @@ export const inject = ['tools', 'tokenMeter', 'llm']
  * @param config - the validated, default-filled plugin configuration.
  */
 export function apply(ctx: Context, config: ResolvedPluginConfig): void {
-	// Read through the volatile handle: this gate runs once, at mount, because a
-	// volatile-only config change commits into the running fiber without a remount
-	// (`cordis-plugin-loader/lib/index.js:380-420`). So `enabled` is a LOAD-TIME
-	// switch — flipping it in the settings page cannot unregister tools that are
-	// already registered, and does not need to: every other field is read live.
-	if (!config.enabled.get()) {
-		ctx.logger.info('notes-context: disabled by configuration; no tools or reminder registered')
-		return
-	}
+  // Read through the volatile handle: this gate runs once, at mount, because a
+  // volatile-only config change commits into the running fiber without a remount
+  // (`cordis-plugin-loader/lib/index.js:380-420`). So `enabled` is a LOAD-TIME
+  // switch — flipping it in the settings page cannot unregister tools that are
+  // already registered, and does not need to: every other field is read live.
+  if (!config.enabled.get()) {
+    ctx.logger.info('notes-context: disabled by configuration; no tools or reminder registered')
+    return
+  }
 
-	registerTools(ctx, config)
-	registerNotesReminder(ctx, config)
+  registerTools(ctx, config)
+  registerNotesReminder(ctx, config)
 
-	ctx.logger.info(
-		'notes-context: notebook tools registered (cap %d bytes, rollover bound to the notebook write)',
-		config.maxNotebookBytes.get(),
-	)
+  ctx.logger.info(
+    'notes-context: notebook tools registered (cap %d bytes, rollover bound to the notebook write)',
+    config.maxNotebookBytes.get(),
+  )
 
-	// The engine is mounted with the SAME object. Its own base knobs stay plain
-	// values (the parent reads them by value and rejects unknown keys), while this
-	// plugin's fields are volatile handles — both halves therefore observe an edit
-	// in place, with no second set of defaults to drift.
-	ctx.plugin(NotesCompactionEngine, config)
+  // The engine is mounted with the SAME object. Its own base knobs stay plain
+  // values (the parent reads them by value and rejects unknown keys), while this
+  // plugin's fields are volatile handles — both halves therefore observe an edit
+  // in place, with no second set of defaults to drift.
+  ctx.plugin(NotesCompactionEngine, config)
 }

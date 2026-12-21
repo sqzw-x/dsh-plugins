@@ -87,7 +87,9 @@ export class FakeWebServer extends Service {
   route(path: string): TestRoute {
     const found = this.routes.find((entry) => entry.path === path)
     if (found === undefined) {
-      throw new Error(`route ${path} is not registered (have: ${this.routes.map((entry) => entry.path).join(', ') || 'none'})`)
+      throw new Error(
+        `route ${path} is not registered (have: ${this.routes.map((entry) => entry.path).join(', ') || 'none'})`,
+      )
     }
     return found
   }
@@ -149,7 +151,7 @@ export async function callRoute(
   route: TestRoute,
   method: string,
   body?: unknown,
-  headers: Record<string, string> = {}
+  headers: Record<string, string> = {},
 ): Promise<{ status: number; headers: Record<string, string | number | string[]>; json: unknown; body: string }> {
   const response = makeResponse()
   await route.handler(makeRequest(method, body, headers), response)
@@ -194,7 +196,10 @@ export function assertClientBundle(file: string, id: string): string {
  * @param options.name - expected cordis plugin name.
  * @returns the imported module.
  */
-export async function assertHostBundle(file: string, { name }: { name?: string } = {}): Promise<Record<string, unknown>> {
+export async function assertHostBundle(
+  file: string,
+  { name }: { name?: string } = {},
+): Promise<Record<string, unknown>> {
   const module = (await import(pathToFileURL(file).href)) as Record<string, unknown>
   if (typeof module.apply !== 'function') throw new Error(`${file}: does not export apply`)
   if (name !== undefined && module.name !== name) {
@@ -242,7 +247,7 @@ export class FakePromptProjections extends Service {
  */
 export async function mountPromptRegistry(
   ctx: Context,
-  config: Record<string, unknown> = {}
+  config: Record<string, unknown> = {},
 ): Promise<{ renderPrompt: (...args: never[]) => unknown; assemble: (options: unknown) => unknown }> {
   const { default: SystemPrompt, renderPrompt } = await import('@deepseek-ai/dsh-system-prompt')
   const target = ctx as unknown as SystemPromptContext

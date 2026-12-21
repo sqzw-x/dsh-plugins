@@ -53,7 +53,7 @@ export function createStore(initial) {
     },
     get listenerCount() {
       return listeners.size
-    }
+    },
   }
 }
 
@@ -63,10 +63,8 @@ export function createStore(initial) {
  * `extra` carries along the fields a real row would keep across republishes
  * (title, origin, …); the retention field itself stays owned by the caller.
  */
-export const row = (displayTitle, extra = {}) =>
-  ({ ...extra, displayTitle, retainedBy: {} })
-export const currentRow = (displayTitle, extra = {}) =>
-  ({ ...extra, displayTitle, retainedBy: { mainView: 1 } })
+export const row = (displayTitle, extra = {}) => ({ ...extra, displayTitle, retainedBy: {} })
+export const currentRow = (displayTitle, extra = {}) => ({ ...extra, displayTitle, retainedBy: { mainView: 1 } })
 
 /**
  * The shipped navigation owner, with the shape that matters: `UiWorkspaceService`
@@ -119,7 +117,7 @@ export function createHost(options = {}) {
   const throwOnStatusField = Object.defineProperty({}, 'sessionStatus', {
     get() {
       throw new Error('cannot get property "uiSession.sessionStatus" without inject')
-    }
+    },
   })
   const services = {
     uiSession: statusShape === 'legacy' ? { sessionStatus: statusStore } : throwOnStatusField,
@@ -127,8 +125,10 @@ export function createHost(options = {}) {
     // The shipped `ISessions` face has no `open()`; that is why the plugin has
     // to fall through to `uiWorkspace.openSession` in the first place.
     sessions: navigation === 'sessions' ? new FakeSessions(listStore, opened) : { list: listStore },
-    ...(navigation === 'none' ? {} : { uiWorkspace: new FakeUiWorkspace(opened, { throwing: navigation === 'throwing' }) }),
-    ...(options.services ?? {})
+    ...(navigation === 'none'
+      ? {}
+      : { uiWorkspace: new FakeUiWorkspace(opened, { throwing: navigation === 'throwing' }) }),
+    ...(options.services ?? {}),
   }
 
   const iframes = []
@@ -174,7 +174,7 @@ export function createHost(options = {}) {
         },
         remove() {
           this.parentNode = null
-        }
+        },
       }
       iframes.push(node)
       return node
@@ -182,10 +182,10 @@ export function createHost(options = {}) {
     body: {
       appendChild(node) {
         node.parentNode = this
-      }
+      },
     },
     addEventListener: add(documentListeners),
-    removeEventListener: remove(documentListeners)
+    removeEventListener: remove(documentListeners),
   }
 
   const sandbox = {
@@ -196,7 +196,7 @@ export function createHost(options = {}) {
     location: {
       origin: protocol === 'dsh-app:' ? 'dsh-app://app' : 'http://127.0.0.1:19387',
       protocol,
-      href: `${protocol}//app`
+      href: `${protocol}//app`,
     },
     localStorage: {
       store: new Map(),
@@ -205,7 +205,7 @@ export function createHost(options = {}) {
       },
       setItem(key, value) {
         this.store.set(key, String(value))
-      }
+      },
     },
     CustomEvent: class CustomEvent {
       constructor(type, init) {
@@ -243,8 +243,8 @@ export function createHost(options = {}) {
     __ModuleLoader__: {
       load(spec) {
         loaded = spec
-      }
-    }
+      },
+    },
   }
   sandbox.window = sandbox
 
@@ -263,7 +263,7 @@ export function createHost(options = {}) {
     effect(fn) {
       effectCount += 1
       return fn()
-    }
+    },
   }
   if (options.context) options.setup?.(ctx, { statusStore, listStore, sandbox })
   // Registering through cordis is what applies `inject` and owns the teardown;
@@ -332,6 +332,6 @@ export function createHost(options = {}) {
         byId[id] = id === sessionId ? currentRow(entry.displayTitle, entry) : row(entry.displayTitle, entry)
       }
       this.publishList(byId)
-    }
+    },
   }
 }

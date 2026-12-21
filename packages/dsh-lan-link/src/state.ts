@@ -114,7 +114,7 @@ export function profileFacts(value: unknown): ProfileFacts {
   if (value === null || typeof value !== 'object') return {}
   const source = value as { name?: unknown; dir?: unknown }
   return {
-    ...typeof source.name === 'string' ? { name: source.name } : {},
-    ...typeof source.dir === 'string' ? { dir: source.dir } : {}
+    ...(typeof source.name === 'string' ? { name: source.name } : {}),
+    ...(typeof source.dir === 'string' ? { dir: source.dir } : {}),
   }
 }

@@ -28,7 +28,7 @@ function harness({ editor, profile = { name: 'web', dir: '' }, config = { interv
         const index = routes.indexOf(route)
         if (index >= 0) routes.splice(index, 1)
       }
-    }
+    },
   }
   services.set('webServer', webServer)
   services.set('profileContext', profile)
@@ -36,9 +36,11 @@ function harness({ editor, profile = { name: 'web', dir: '' }, config = { interv
   const entry = { options: { id: 'lan-link', config } }
   const ctx = {
     get: (name) => services.get(name),
-    effect: (register) => { disposers.push(register()) },
+    effect: (register) => {
+      disposers.push(register())
+    },
     logger: { info() {}, warn() {} },
-    fiber: { entry }
+    fiber: { entry },
   }
   apply(ctx, config)
   const route = (path) => {
@@ -57,7 +59,7 @@ function harness({ editor, profile = { name: 'web', dir: '' }, config = { interv
     },
     dispose: () => {
       for (const disposer of disposers) disposer?.()
-    }
+    },
   }
 }
 
@@ -99,11 +101,20 @@ test('GET /state refuses a cross-origin caller and a non-GET method', async () =
   await withHome(async () => {
     const host = harness()
     try {
-      const cross = await callRoute(host.routes.find((route) => route.path === STATE_PATH), 'GET', undefined, {
-        origin: 'http://evil.example'
-      })
+      const cross = await callRoute(
+        host.routes.find((route) => route.path === STATE_PATH),
+        'GET',
+        undefined,
+        {
+          origin: 'http://evil.example',
+        },
+      )
       assert.equal(cross.status, 403)
-      const post = await callRoute(host.routes.find((route) => route.path === STATE_PATH), 'POST', {})
+      const post = await callRoute(
+        host.routes.find((route) => route.path === STATE_PATH),
+        'POST',
+        {},
+      )
       assert.equal(post.status, 405)
     } finally {
       host.dispose()
@@ -114,7 +125,11 @@ test('GET /state refuses a cross-origin caller and a non-GET method', async () =
 test('POST /config validates before it touches the profile', async () => {
   await withHome(async () => {
     const edits = []
-    const editor = { edit: async (entry, change) => { edits.push(change(entry.options.config)) } }
+    const editor = {
+      edit: async (entry, change) => {
+        edits.push(change(entry.options.config))
+      },
+    }
     const host = harness({ editor })
     try {
       const bad = await host.config({ gateway: { listenPort: 70000 } })
@@ -139,16 +154,16 @@ test('POST /config answers first, then merges the patch into the row', async () 
     const editor = {
       edit: async (entry, change) => {
         edits.push(change(entry.options.config))
-      }
+      },
     }
     const host = harness({
       editor,
-      config: { intervalMs: 5000, gateway: { enabled: true, listenPort: 3081, allowCidrs: ['10.0.0.0/8'] } }
+      config: { intervalMs: 5000, gateway: { enabled: true, listenPort: 3081, allowCidrs: ['10.0.0.0/8'] } },
     })
     try {
       const result = await host.config({
         writeFile: true,
-        gateway: { listenPort: 3090, allowCidrs: '192.168.0.0/24\n192.168.1.0/24', allowLoopback: true }
+        gateway: { listenPort: 3090, allowCidrs: '192.168.0.0/24\n192.168.1.0/24', allowLoopback: true },
       })
       assert.equal(result.status, 202, 'the answer is sent before the row reloads')
       await tick(80)
@@ -167,7 +182,11 @@ test('POST /config answers first, then merges the patch into the row', async () 
 
 test('POST /config reports a rejected write on the next read', async () => {
   await withHome(async () => {
-    const editor = { edit: async () => { throw new Error('a higher layer overrides this row') } }
+    const editor = {
+      edit: async () => {
+        throw new Error('a higher layer overrides this row')
+      },
+    }
     const host = harness({ editor, config: { gateway: { enabled: true, listenPort: 3081 } } })
     try {
       const result = await host.config({ gateway: { listenPort: 3090 } })

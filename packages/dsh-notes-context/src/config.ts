@@ -117,9 +117,9 @@ const RESERVE_WINDOW_FRACTION = 0.15
  * @returns the reserve, in tokens.
  */
 export function resolveReserveTokens(contextWindow: number, reserveTokens?: number): number {
-	if (Number.isFinite(reserveTokens) && (reserveTokens as number) >= 0) return Math.floor(reserveTokens as number)
-	if (!Number.isFinite(contextWindow) || contextWindow <= 0) return DEFAULT_RESERVE_TOKENS
-	return Math.max(Math.floor(contextWindow * RESERVE_WINDOW_FRACTION), DEFAULT_RESERVE_TOKENS)
+  if (Number.isFinite(reserveTokens) && (reserveTokens as number) >= 0) return Math.floor(reserveTokens as number)
+  if (!Number.isFinite(contextWindow) || contextWindow <= 0) return DEFAULT_RESERVE_TOKENS
+  return Math.max(Math.floor(contextWindow * RESERVE_WINDOW_FRACTION), DEFAULT_RESERVE_TOKENS)
 }
 
 /**
@@ -134,68 +134,68 @@ export function resolveReserveTokens(contextWindow: number, reserveTokens?: numb
  * `JSON.stringify(config)` gives `{}`.
  */
 export interface Config {
-	/** Master switch. See `registerTools` for what a live change can and cannot do. */
-	enabled: Volatile<boolean>
-	/**
-	 * Hard upper bound on the notebook's UTF-8 byte length. Enforced with a
-	 * `TextEncoder` (NOT `String.length`) immediately before a write is accepted.
-	 */
-	maxNotebookBytes: Volatile<number>
-	/**
-	 * Absolute token count at which a rollover becomes eligible, or
-	 * {@link THRESHOLD_TOKENS_UNSET} to follow `thresholdRatio` instead.
-	 *
-	 * This is `compaction.thresholdTokens` upstream. Absolute wins over the
-	 * ratio, so one number pins the rollover point regardless of how the ratio
-	 * reads. The window it divides by is known only at step time, so the exact
-	 * trigger is locked on the first step of each window.
-	 */
-	thresholdTokens: Volatile<number>
-	/**
-	 * Tokens of recent history kept verbatim after a rollover. Absolute, like
-	 * `compaction.keepRecentTokens` upstream.
-	 *
-	 * Replaces the base engine's `retainRatio`/`retainTokens` knobs when set, so
-	 * the tail has one owner and one unit.
-	 */
-	keepRecentTokens: Volatile<number>
-	/**
-	 * Reserve held back below the trigger, or `undefined` to derive omp's
-	 * `max(15% of window, 16384)`.
-	 *
-	 * Replaces the base engine's `headroomTokens`, and is written into it at the
-	 * absolute trigger's lock. It is both the second ceiling on the trigger and
-	 * the safety gap the rollover leaves under the window: the trigger is
-	 * `min(thresholdTokens, window − reservedCompletionTokens − this)`, so a target
-	 * set closer to the window than this reserve comes earlier, by at most this
-	 * reserve.
-	 *
-	 * It is deliberately a CUSHION and never the trigger restated. Writing
-	 * `window − thresholdTokens` here would collapse the parent's second ceiling to
-	 * `thresholdTokens − reservedCompletionTokens`, subtracting the routed output
-	 * reservation twice; see `lockThreshold`.
-	 */
-	reserveTokens: Volatile<number | undefined>
-	/** The static rollover template emitted at a rollover boundary. */
-	rolloverText: Volatile<string>
-	/** Character cap for a static-summary body derived from the notebook. */
-	notebookSummaryMaxChars: Volatile<number>
-	/** `provider` label recorded on a static (non-LLM) summary result. */
-	staticProvider: Volatile<string>
-	/** `model` label recorded on a static (non-LLM) summary result. */
-	staticModel: Volatile<string>
-	/**
-	 * UTF-8 byte budget for one page of `context_history`'s rendered result. The
-	 * complete result is sliced from this many bytes at the call's `offset`; the
-	 * page header is not counted.
-	 */
-	maxHistoryBytes: Volatile<number>
-	/** Character cap for one `context_history` entry in `summary` view. */
-	historySummaryMaxChars: Volatile<number>
-	/** Suffix marking a summary that was truncated to `historySummaryMaxChars`. */
-	summaryTruncationMarker: Volatile<string>
-	/** Marker rendered next to a compaction/rollover boundary event. */
-	historyBoundaryMarker: Volatile<string>
+  /** Master switch. See `registerTools` for what a live change can and cannot do. */
+  enabled: Volatile<boolean>
+  /**
+   * Hard upper bound on the notebook's UTF-8 byte length. Enforced with a
+   * `TextEncoder` (NOT `String.length`) immediately before a write is accepted.
+   */
+  maxNotebookBytes: Volatile<number>
+  /**
+   * Absolute token count at which a rollover becomes eligible, or
+   * {@link THRESHOLD_TOKENS_UNSET} to follow `thresholdRatio` instead.
+   *
+   * This is `compaction.thresholdTokens` upstream. Absolute wins over the
+   * ratio, so one number pins the rollover point regardless of how the ratio
+   * reads. The window it divides by is known only at step time, so the exact
+   * trigger is locked on the first step of each window.
+   */
+  thresholdTokens: Volatile<number>
+  /**
+   * Tokens of recent history kept verbatim after a rollover. Absolute, like
+   * `compaction.keepRecentTokens` upstream.
+   *
+   * Replaces the base engine's `retainRatio`/`retainTokens` knobs when set, so
+   * the tail has one owner and one unit.
+   */
+  keepRecentTokens: Volatile<number>
+  /**
+   * Reserve held back below the trigger, or `undefined` to derive omp's
+   * `max(15% of window, 16384)`.
+   *
+   * Replaces the base engine's `headroomTokens`, and is written into it at the
+   * absolute trigger's lock. It is both the second ceiling on the trigger and
+   * the safety gap the rollover leaves under the window: the trigger is
+   * `min(thresholdTokens, window − reservedCompletionTokens − this)`, so a target
+   * set closer to the window than this reserve comes earlier, by at most this
+   * reserve.
+   *
+   * It is deliberately a CUSHION and never the trigger restated. Writing
+   * `window − thresholdTokens` here would collapse the parent's second ceiling to
+   * `thresholdTokens − reservedCompletionTokens`, subtracting the routed output
+   * reservation twice; see `lockThreshold`.
+   */
+  reserveTokens: Volatile<number | undefined>
+  /** The static rollover template emitted at a rollover boundary. */
+  rolloverText: Volatile<string>
+  /** Character cap for a static-summary body derived from the notebook. */
+  notebookSummaryMaxChars: Volatile<number>
+  /** `provider` label recorded on a static (non-LLM) summary result. */
+  staticProvider: Volatile<string>
+  /** `model` label recorded on a static (non-LLM) summary result. */
+  staticModel: Volatile<string>
+  /**
+   * UTF-8 byte budget for one page of `context_history`'s rendered result. The
+   * complete result is sliced from this many bytes at the call's `offset`; the
+   * page header is not counted.
+   */
+  maxHistoryBytes: Volatile<number>
+  /** Character cap for one `context_history` entry in `summary` view. */
+  historySummaryMaxChars: Volatile<number>
+  /** Suffix marking a summary that was truncated to `historySummaryMaxChars`. */
+  summaryTruncationMarker: Volatile<string>
+  /** Marker rendered next to a compaction/rollover boundary event. */
+  historyBoundaryMarker: Volatile<string>
 }
 
 /**
@@ -208,19 +208,19 @@ export interface Config {
  * parent, which reads them by value.
  */
 export interface ResolvedConfigValues {
-	enabled: boolean
-	maxNotebookBytes: number
-	thresholdTokens: number
-	keepRecentTokens: number
-	reserveTokens: number | undefined
-	rolloverText: string
-	notebookSummaryMaxChars: number
-	staticProvider: string
-	staticModel: string
-	maxHistoryBytes: number
-	historySummaryMaxChars: number
-	summaryTruncationMarker: string
-	historyBoundaryMarker: string
+  enabled: boolean
+  maxNotebookBytes: number
+  thresholdTokens: number
+  keepRecentTokens: number
+  reserveTokens: number | undefined
+  rolloverText: string
+  notebookSummaryMaxChars: number
+  staticProvider: string
+  staticModel: string
+  maxHistoryBytes: number
+  historySummaryMaxChars: number
+  summaryTruncationMarker: string
+  historyBoundaryMarker: string
 }
 
 /**
@@ -228,44 +228,69 @@ export interface ResolvedConfigValues {
  * synchronously and fills defaults before `apply` runs.
  */
 export const Config: Schema<ResolvedConfigValues, Config> = Schema.object({
-	enabled: Schema.boolean().default(true).description('Master switch. Turning it off stops the notebook and history tools from doing anything (they refuse from the next call) and silences the reminder immediately; the tool entries themselves stay in the tool catalog until the app restarts, because registration is a mount-time effect.').volatile(),
-	maxNotebookBytes: Schema.number()
-		.min(1)
-		.default(DEFAULT_MAX_NOTEBOOK_BYTES)
-		.description('Maximum notebook size in UTF-8 bytes.').volatile(),
-	thresholdTokens: Schema.number()
-		.min(THRESHOLD_TOKENS_UNSET)
-		.default(THRESHOLD_TOKENS_UNSET)
-		.description(
-			'Absolute token count at which a rollover becomes eligible, or -1 to follow thresholdRatio. Absolute wins over the ratio; the trigger is capped at the window less the routed output reservation and reserveTokens.',
-		).volatile(),
-	keepRecentTokens: Schema.number()
-		.min(1)
-		.default(DEFAULT_KEEP_RECENT_TOKENS)
-		.description(
-			'Tokens of recent history kept verbatim after a rollover. Absolute; replaces retainRatio/retainTokens.',
-		).volatile(),
-	reserveTokens: Schema.number()
-		.min(0)
-		.description(
-			'Reserve held back below the rollover trigger, in tokens. Leave blank for the default: 15% of the model window, never below 16384. The trigger is the lower of your target and the window less the routed output reservation and this reserve.',
-		).volatile(),
-	rolloverText: Schema.string().default(DEFAULT_ROLLOVER_TEMPLATE).description('Static rollover template text.').volatile(),
-	notebookSummaryMaxChars: Schema.number()
-		.min(0)
-		.default(DEFAULT_NOTEBOOK_SUMMARY_MAX_CHARS)
-		.description('Character cap for a static summary body derived from the notebook.').volatile(),
-	staticProvider: Schema.string().default('dsh-notes-context').description('Provider label for a static summary result.').volatile(),
-	staticModel: Schema.string().default('static-rollover').description('Model label for a static summary result.').volatile(),
-	maxHistoryBytes: Schema.number().min(1).default(51200).description('UTF-8 byte budget for one page of rendered context_history text (the page header is not counted).').volatile(),
-	historySummaryMaxChars: Schema.number()
-		.min(1)
-		.default(200)
-		.description('Character cap for one context_history entry in summary view.').volatile(),
-	summaryTruncationMarker: Schema.string().default('…').description('Suffix marking a truncated summary.').volatile(),
-	historyBoundaryMarker: Schema.string()
-		.default('[ROLLOVER BOUNDARY]')
-		.description('Marker rendered next to a compaction/rollover boundary event.').volatile(),
+  enabled: Schema.boolean()
+    .default(true)
+    .description(
+      'Master switch. Turning it off stops the notebook and history tools from doing anything (they refuse from the next call) and silences the reminder immediately; the tool entries themselves stay in the tool catalog until the app restarts, because registration is a mount-time effect.',
+    )
+    .volatile(),
+  maxNotebookBytes: Schema.number()
+    .min(1)
+    .default(DEFAULT_MAX_NOTEBOOK_BYTES)
+    .description('Maximum notebook size in UTF-8 bytes.')
+    .volatile(),
+  thresholdTokens: Schema.number()
+    .min(THRESHOLD_TOKENS_UNSET)
+    .default(THRESHOLD_TOKENS_UNSET)
+    .description(
+      'Absolute token count at which a rollover becomes eligible, or -1 to follow thresholdRatio. Absolute wins over the ratio; the trigger is capped at the window less the routed output reservation and reserveTokens.',
+    )
+    .volatile(),
+  keepRecentTokens: Schema.number()
+    .min(1)
+    .default(DEFAULT_KEEP_RECENT_TOKENS)
+    .description(
+      'Tokens of recent history kept verbatim after a rollover. Absolute; replaces retainRatio/retainTokens.',
+    )
+    .volatile(),
+  reserveTokens: Schema.number()
+    .min(0)
+    .description(
+      'Reserve held back below the rollover trigger, in tokens. Leave blank for the default: 15% of the model window, never below 16384. The trigger is the lower of your target and the window less the routed output reservation and this reserve.',
+    )
+    .volatile(),
+  rolloverText: Schema.string()
+    .default(DEFAULT_ROLLOVER_TEMPLATE)
+    .description('Static rollover template text.')
+    .volatile(),
+  notebookSummaryMaxChars: Schema.number()
+    .min(0)
+    .default(DEFAULT_NOTEBOOK_SUMMARY_MAX_CHARS)
+    .description('Character cap for a static summary body derived from the notebook.')
+    .volatile(),
+  staticProvider: Schema.string()
+    .default('dsh-notes-context')
+    .description('Provider label for a static summary result.')
+    .volatile(),
+  staticModel: Schema.string()
+    .default('static-rollover')
+    .description('Model label for a static summary result.')
+    .volatile(),
+  maxHistoryBytes: Schema.number()
+    .min(1)
+    .default(51200)
+    .description('UTF-8 byte budget for one page of rendered context_history text (the page header is not counted).')
+    .volatile(),
+  historySummaryMaxChars: Schema.number()
+    .min(1)
+    .default(200)
+    .description('Character cap for one context_history entry in summary view.')
+    .volatile(),
+  summaryTruncationMarker: Schema.string().default('…').description('Suffix marking a truncated summary.').volatile(),
+  historyBoundaryMarker: Schema.string()
+    .default('[ROLLOVER BOUNDARY]')
+    .description('Marker rendered next to a compaction/rollover boundary event.')
+    .volatile(),
 })
 
 /**
@@ -303,49 +328,49 @@ export const NotesConfig: Schema<ResolvedConfigValues, Config> = Config
  * @returns just the base keys the parent accepts, as plain values.
  */
 export function baseEngineConfig(config: object): BasicCompactionConfig {
-	const record = config as Record<string, unknown>
-	const base: Record<string, unknown> = {}
-	for (const key of Object.keys(BasicCompactionEngine.Config.dict ?? {})) {
-		const value = record[key]
-		if (value === undefined) continue
-		if (isVolatile(value)) continue
-		base[key] = value
-	}
-	/* This plugin's own three fields own the same ground as three fields of the
-	 * base backend, and the base backend must never receive this plugin's key
-	 * names (`validateKeys` rejects unknown keys at boot). So they are translated
-	 * here.
-	 *
-	 * `keepRecentTokens` → `retainTokens`: both are absolute recent-history
-	 * budgets with the same `< thresholdTokens` constraint, so the base backend's
-	 * own retention path does the work; this plugin owns the unit and the name.
-	 *
-	 * `reserveTokens` → `headroomTokens`: the same "held back below the trigger"
-	 * quantity.
-	 *
-	 * **An explicitly configured base key wins.** These fields carry defaults, so
-	 * without this rule a profile that set `retainTokens` (or `headroomTokens`,
-	 * or `retainRatio`) directly would be silently overridden by a default it
-	 * never asked for. The translation therefore fires only when the base key is
-	 * absent — which is also what keeps a profile written before these fields
-	 * existed working unchanged.
-	 *
-	 * `retainRatio` suppresses the retention translation for the same reason:
-	 * `retainTokens` and `retainRatio` are mutually exclusive at the base layer,
-	 * and a profile that chose the ratio form must keep it.
-	 *
-	 * `thresholdTokens` is deliberately NOT translated here: an absolute trigger
-	 * needs the model's window, which is unknown at construction. The engine
-	 * locks it on the first step of each window instead. */
-	if (base['retainTokens'] === undefined && base['retainRatio'] === undefined) {
-		const keep = readPlain(record, 'keepRecentTokens')
-		if (typeof keep === 'number' && Number.isFinite(keep)) base['retainTokens'] = keep
-	}
-	if (base['headroomTokens'] === undefined) {
-		const reserve = readPlain(record, 'reserveTokens')
-		if (typeof reserve === 'number' && Number.isFinite(reserve)) base['headroomTokens'] = reserve
-	}
-	return base as BasicCompactionConfig
+  const record = config as Record<string, unknown>
+  const base: Record<string, unknown> = {}
+  for (const key of Object.keys(BasicCompactionEngine.Config.dict ?? {})) {
+    const value = record[key]
+    if (value === undefined) continue
+    if (isVolatile(value)) continue
+    base[key] = value
+  }
+  /* This plugin's own three fields own the same ground as three fields of the
+   * base backend, and the base backend must never receive this plugin's key
+   * names (`validateKeys` rejects unknown keys at boot). So they are translated
+   * here.
+   *
+   * `keepRecentTokens` → `retainTokens`: both are absolute recent-history
+   * budgets with the same `< thresholdTokens` constraint, so the base backend's
+   * own retention path does the work; this plugin owns the unit and the name.
+   *
+   * `reserveTokens` → `headroomTokens`: the same "held back below the trigger"
+   * quantity.
+   *
+   * **An explicitly configured base key wins.** These fields carry defaults, so
+   * without this rule a profile that set `retainTokens` (or `headroomTokens`,
+   * or `retainRatio`) directly would be silently overridden by a default it
+   * never asked for. The translation therefore fires only when the base key is
+   * absent — which is also what keeps a profile written before these fields
+   * existed working unchanged.
+   *
+   * `retainRatio` suppresses the retention translation for the same reason:
+   * `retainTokens` and `retainRatio` are mutually exclusive at the base layer,
+   * and a profile that chose the ratio form must keep it.
+   *
+   * `thresholdTokens` is deliberately NOT translated here: an absolute trigger
+   * needs the model's window, which is unknown at construction. The engine
+   * locks it on the first step of each window instead. */
+  if (base['retainTokens'] === undefined && base['retainRatio'] === undefined) {
+    const keep = readPlain(record, 'keepRecentTokens')
+    if (typeof keep === 'number' && Number.isFinite(keep)) base['retainTokens'] = keep
+  }
+  if (base['headroomTokens'] === undefined) {
+    const reserve = readPlain(record, 'reserveTokens')
+    if (typeof reserve === 'number' && Number.isFinite(reserve)) base['headroomTokens'] = reserve
+  }
+  return base as BasicCompactionConfig
 }
 
 /**
@@ -361,6 +386,6 @@ export function baseEngineConfig(config: object): BasicCompactionConfig {
  * @returns the plain value, or `undefined` when the field is absent.
  */
 function readPlain(record: Record<string, unknown>, key: string): unknown {
-	const value = record[key]
-	return isVolatile(value) ? (value as { get: () => unknown }).get() : value
+  const value = record[key]
+  return isVolatile(value) ? (value as { get: () => unknown }).get() : value
 }

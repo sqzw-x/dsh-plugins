@@ -67,7 +67,9 @@ test('normalizeState rejects unknown fields instead of dropping them', () => {
 
 test('normalizeState rejects an invalid position and an over-long list', () => {
   assert.throws(() => normalizeState(stateWith([section({ position: 'middle' })])), StateValidationError)
-  const many = Array.from({ length: MAX_SECTIONS + 1 }, (_, index) => section({ id: `s-${String(index).padStart(6, '0')}` }))
+  const many = Array.from({ length: MAX_SECTIONS + 1 }, (_, index) =>
+    section({ id: `s-${String(index).padStart(6, '0')}` }),
+  )
   assert.throws(() => normalizeState(stateWith(many)), /more than/)
 })
 
@@ -99,13 +101,16 @@ test('planRegistrations skips disabled and empty sections and numbers per band',
     section({ id: 's-eeeeee', position: 'head' }),
   ])
   const plan = planRegistrations(state, { tailBase: 10200 }, 'user:system-prompt-insertion:')
-  assert.deepEqual(plan.map((entry) => [entry.name, entry.order]), [
-    ['user:system-prompt-insertion:s-aaaaaa', 10500],
-    // The empty one still consumed a band slot, so "s-dddddd" does not jump:
-    // ordinals count the enabled entries the editor shows.
-    ['user:system-prompt-insertion:s-dddddd', 10530],
-    ['user:system-prompt-insertion:s-eeeeee', 10],
-  ])
+  assert.deepEqual(
+    plan.map((entry) => [entry.name, entry.order]),
+    [
+      ['user:system-prompt-insertion:s-aaaaaa', 10500],
+      // The empty one still consumed a band slot, so "s-dddddd" does not jump:
+      // ordinals count the enabled entries the editor shows.
+      ['user:system-prompt-insertion:s-dddddd', 10530],
+      ['user:system-prompt-insertion:s-eeeeee', 10],
+    ],
+  )
 })
 
 test('planRegistrations contributes nothing while the plugin is switched off', () => {

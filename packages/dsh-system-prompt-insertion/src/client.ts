@@ -260,9 +260,11 @@ const zh: Record<string, string> = {
 const en: Record<string, string> = {
   nav: 'Prompt insertion',
   title: 'Prompt insertion',
-  description: 'Place your own text at the head, middle, or tail of the system prompt. Saved text applies on the next request, with no restart.',
+  description:
+    'Place your own text at the head, middle, or tail of the system prompt. Saved text applies on the next request, with no restart.',
   enabled: 'Enabled',
-  enabledHint: 'Turning this off keeps every section out of the prompt without disabling them one by one. The switch is saved immediately.',
+  enabledHint:
+    'Turning this off keeps every section out of the prompt without disabling them one by one. The switch is saved immediately.',
   add: 'Add section',
   addFirst: 'Add the first section',
   save: 'Save',
@@ -279,7 +281,8 @@ const en: Record<string, string> = {
   originMemory: 'just saved',
   originUnreadable: 'file unreadable',
   tailBase: 'Host tail {order}',
-  tailBaseHint: 'The order of the host\'s last section; our tail sections start 300 after it. The preview shows each final order.',
+  tailBaseHint:
+    "The order of the host's last section; our tail sections start 300 after it. The preview shows each final order.",
   section: 'Section',
   sectionsTitle: 'Sections',
   sectionsSummary: '{count} total · {registered} registered',
@@ -289,28 +292,32 @@ const en: Record<string, string> = {
   positionOf: 'Placement of section {index}',
   moveUpNamed: 'Move "{title}" up',
   moveDownNamed: 'Move "{title}" down',
-  textPlaceholder: 'For example: restate my goal before answering; verify uncertain facts before asserting them; keep code comments short.',
+  textPlaceholder:
+    'For example: restate my goal before answering; verify uncertain facts before asserting them; keep code comments short.',
   positionHead: 'Head',
   positionBody: 'Middle',
   positionTail: 'Tail',
   positionHintHead: 'Right after the persona, before plan policy and tool guidance.',
   positionHintBody: 'After every tool section, before deliverable references.',
-  positionHintTail: 'After the host\'s own last section (persona suffix) — the true end of the prompt.',
+  positionHintTail: "After the host's own last section (persona suffix) — the true end of the prompt.",
   interpolate: 'Resolve {{variables}}',
-  interpolateHint: 'Off keeps the body literal; on lets you use {{model}} / {{provider}}, and an unknown name fails the request.',
+  interpolateHint:
+    'Off keeps the body literal; on lets you use {{model}} / {{provider}}, and an unknown name fails the request.',
   removeNamed: 'Remove "{title}"',
   toggleNamed: 'Toggle "{title}"',
   bytes: '{bytes} bytes',
   bytesShort: 'Bytes',
   orderShort: 'order',
   emptyListTitle: 'No sections yet',
-  emptyListHint: 'Text you write here enters your own system prompt only, starting with the first request after you save.',
+  emptyListHint:
+    'Text you write here enters your own system prompt only, starting with the first request after you save.',
   emptyChip: 'Empty body',
   disabledChip: 'Off',
   previewTitle: 'The current system prompt',
   previewSummary: '{count} sections, {bytes} bytes',
   previewStale: 'The preview shows what is SAVED; it refreshes after you save.',
-  previewNone: 'Nothing previewed yet. Use the refresh button next to the title to see the full prompt the next request sends.',
+  previewNone:
+    'Nothing previewed yet. Use the refresh button next to the title to see the full prompt the next request sends.',
   warnings: 'Checks',
   noWarnings: 'Nothing looks wrong.',
   ours: 'this plugin',
@@ -329,7 +336,8 @@ const en: Record<string, string> = {
   warnOversize: '"{title}" is {bytes} bytes, above the {cap}-byte soft cap.',
   warnDuplicate: '"{title}" repeats a line already present in "{other}".',
   warnUnknownVariable: '"{title}" references {{name}}, which has no value in this assembly (known: {known}).',
-  warnHidden: 'A section is registered but absent from the current assembly — the active preset may be taking over the whole prompt with complete: true.',
+  warnHidden:
+    'A section is registered but absent from the current assembly — the active preset may be taking over the whole prompt with complete: true.',
   warnStoreError: 'The state file could not be read; the previous content is still live: {message}',
   warnRenderError: 'Rendering failed: {message}',
   warnPreviewPartial: 'Previewed without an agent scope, so per-agent variables such as {names} stayed literal.',
@@ -351,7 +359,7 @@ function warningText(t: (key: string) => string, warning: PreviewWarning): strin
   if (key === undefined) return warning.message
   const template = t(key)
   if (template === key) return warning.message
-  return format(template, { ...warning.params ?? {}, message: warning.message })
+  return format(template, { ...(warning.params ?? {}), message: warning.message })
 }
 
 /** Fill `{name}` placeholders in a locale string. */
@@ -371,9 +379,10 @@ function byteLength(text: string): number {
 function placementHint(t: (key: string) => string, position: Position): string {
   return position === 'head'
     ? t('positionHintHead')
-    : position === 'body' ? t('positionHintBody') : t('positionHintTail')
+    : position === 'body'
+      ? t('positionHintBody')
+      : t('positionHintTail')
 }
-
 
 /** Human-facing state of the backing file. */
 function originLabel(t: (key: string) => string, origin: StatePayload['origin']): string {
@@ -401,7 +410,7 @@ function payloadFrom(body: Record<string, unknown>, fallbackOrigin: StatePayload
     state: body.state as LayerState,
     path: String(body.path ?? ''),
     origin: (body.origin ?? fallbackOrigin) as StatePayload['origin'],
-    ...typeof body.error === 'string' ? { error: body.error } : {},
+    ...(typeof body.error === 'string' ? { error: body.error } : {}),
     orderBases: (body.orderBases ?? { tailBase: 10200 }) as StatePayload['orderBases'],
     registered: (body.registered ?? []) as string[],
   }
@@ -867,17 +876,22 @@ type GlyphName = 'up' | 'down' | 'trash' | 'warning' | 'check' | 'close' | 'copy
  * @returns the SVG element.
  */
 function glyph(h: ReactLike['createElement'], name: GlyphName, size = 14): unknown {
-  const svg = (children: unknown[]): unknown => h('svg', {
-    viewBox: '0 0 16 16',
-    width: size,
-    height: size,
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: '1.3',
-    strokeLinecap: 'round',
-    strokeLinejoin: 'round',
-    'aria-hidden': 'true',
-  }, ...children)
+  const svg = (children: unknown[]): unknown =>
+    h(
+      'svg',
+      {
+        viewBox: '0 0 16 16',
+        width: size,
+        height: size,
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: '1.3',
+        strokeLinecap: 'round',
+        strokeLinejoin: 'round',
+        'aria-hidden': 'true',
+      },
+      ...children,
+    )
 
   switch (name) {
     case 'up':
@@ -885,14 +899,9 @@ function glyph(h: ReactLike['createElement'], name: GlyphName, size = 14): unkno
     case 'down':
       return svg([h('path', { d: 'M4 6.5 8 10.5l4-4' })])
     case 'trash':
-      return svg([
-        h('path', { d: 'M3 4.5h10M6.2 4.5V3.3h3.6v1.2M4.6 4.5l.5 8.2h5.8l.5-8.2M6.8 6.8v3.6M9.2 6.8v3.6' }),
-      ])
+      return svg([h('path', { d: 'M3 4.5h10M6.2 4.5V3.3h3.6v1.2M4.6 4.5l.5 8.2h5.8l.5-8.2M6.8 6.8v3.6M9.2 6.8v3.6' })])
     case 'warning':
-      return svg([
-        h('path', { d: 'M8 2.2 14 13H2L8 2.2Z' }),
-        h('path', { d: 'M8 6.3v3.3M8 11.6v.1' }),
-      ])
+      return svg([h('path', { d: 'M8 2.2 14 13H2L8 2.2Z' }), h('path', { d: 'M8 6.3v3.3M8 11.6v.1' })])
     case 'check':
       return svg([h('path', { d: 'M3.2 8.4 6.4 11.6 12.8 4.8' })])
     case 'close':
@@ -903,10 +912,7 @@ function glyph(h: ReactLike['createElement'], name: GlyphName, size = 14): unkno
         h('path', { d: 'M10.5 5.5V3.8a1 1 0 0 0-1-1H4.3a1.5 1.5 0 0 0-1.5 1.5v5.2a1 1 0 0 0 1 1h1.7' }),
       ])
     case 'refresh':
-      return svg([
-        h('path', { d: 'M13.5 8a5.5 5.5 0 1 1-1.6-3.9' }),
-        h('path', { d: 'M13.5 3v4h-4' }),
-      ])
+      return svg([h('path', { d: 'M13.5 8a5.5 5.5 0 1 1-1.6-3.9' }), h('path', { d: 'M13.5 3v4h-4' })])
     default:
       return svg([
         h('rect', { x: '2', y: '2.5', width: '12', height: '11', rx: '1.5' }),
@@ -930,20 +936,22 @@ function glyph(h: ReactLike['createElement'], name: GlyphName, size = 14): unkno
 function PanelIcon(props: PanelIconProps): unknown {
   const React = require('react') as ReactLike
   const h = React.createElement
-  return h('svg', {
-    'data-dsh-panel-entry': PANEL_ID,
-    viewBox: '0 0 16 16',
-    width: props.size,
-    height: props.size,
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: '1.3',
-    strokeLinecap: 'round',
-    strokeLinejoin: 'round',
-    'aria-hidden': 'true',
-  },
-  h('rect', { x: '2', y: '2.5', width: '12', height: '11', rx: '1.5' }),
-  h('path', { d: 'M4.9 6h6.2M4.9 8.4h6.2M4.9 10.8h3.4' }),
+  return h(
+    'svg',
+    {
+      'data-dsh-panel-entry': PANEL_ID,
+      viewBox: '0 0 16 16',
+      width: props.size,
+      height: props.size,
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: '1.3',
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+      'aria-hidden': 'true',
+    },
+    h('rect', { x: '2', y: '2.5', width: '12', height: '11', rx: '1.5' }),
+    h('path', { d: 'M4.9 6h6.2M4.9 8.4h6.2M4.9 10.8h3.4' }),
   )
 }
 
@@ -957,16 +965,20 @@ function Switch(props: {
 }): unknown {
   const React = require('react') as ReactLike
   const h = React.createElement
-  return h('button', {
-    type: 'button',
-    role: 'switch',
-    className: 'dspi-switch',
-    'aria-checked': props.checked,
-    'aria-label': props.label,
-    ...props.title === undefined ? {} : { title: props.title },
-    ...props.disabled === true ? { disabled: true } : {},
-    onClick: () => props.onChange(!props.checked),
-  }, h('span', { className: 'dspi-switch-thumb', 'aria-hidden': 'true' }))
+  return h(
+    'button',
+    {
+      type: 'button',
+      role: 'switch',
+      className: 'dspi-switch',
+      'aria-checked': props.checked,
+      'aria-label': props.label,
+      ...(props.title === undefined ? {} : { title: props.title }),
+      ...(props.disabled === true ? { disabled: true } : {}),
+      onClick: () => props.onChange(!props.checked),
+    },
+    h('span', { className: 'dspi-switch-thumb', 'aria-hidden': 'true' }),
+  )
 }
 
 /** One section editor card. */
@@ -987,94 +999,138 @@ function SectionCard(props: {
   const hint = placementHint(t, section.position)
   const empty = section.text.trim() === ''
 
-  return h('div', {
-    className: 'dspi-card',
-    'data-enabled': section.enabled ? 'true' : 'false',
-    'data-section-id': section.id,
-  },
-  h('div', { className: 'dspi-card-head' },
-    h('div', { className: 'dspi-card-head-main' },
-      h(Switch, {
-        checked: section.enabled,
-        label: format(t('toggleNamed'), { title: section.title || t('section') }),
-        title: section.enabled ? t('enabled') : t('disabledChip'),
-        onChange: (next: boolean) => props.onChange({ ...section, enabled: next }),
-      }),
-      h('input', {
-        className: 'dspi-title-input',
-        value: section.title,
-        maxLength: 80,
-        autoFocus: props.autoFocus,
-        placeholder: t('sectionTitle'),
-        'aria-label': format(t('sectionTitleOf'), { index: props.index + 1 }),
-        onChange: (event: { target: { value: string } }) => props.onChange({ ...section, title: event.target.value }),
-      }),
-    ),
-    h('div', { className: 'dspi-card-head-side' },
-      h('span', { className: 'dspi-select-wrap' },
-        h('select', {
-          className: 'dspi-select',
-          value: section.position,
-          title: hint,
-          'aria-label': format(t('positionOf'), { index: props.index + 1 }),
-          onChange: (event: { target: { value: string } }) => props.onChange({ ...section, position: event.target.value as Position }),
-        },
-        h('option', { value: 'head' }, t('positionHead')),
-        h('option', { value: 'body' }, t('positionBody')),
-        h('option', { value: 'tail' }, t('positionTail')),
-        ),
-        h('svg', { className: 'dspi-caret', viewBox: '0 0 12 12', fill: 'none', stroke: 'currentColor', strokeWidth: '1.2', strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
-          h('path', { d: 'M3 4.6 6 7.6 9 4.6' })),
+  return h(
+    'div',
+    {
+      className: 'dspi-card',
+      'data-enabled': section.enabled ? 'true' : 'false',
+      'data-section-id': section.id,
+    },
+    h(
+      'div',
+      { className: 'dspi-card-head' },
+      h(
+        'div',
+        { className: 'dspi-card-head-main' },
+        h(Switch, {
+          checked: section.enabled,
+          label: format(t('toggleNamed'), { title: section.title || t('section') }),
+          title: section.enabled ? t('enabled') : t('disabledChip'),
+          onChange: (next: boolean) => props.onChange({ ...section, enabled: next }),
+        }),
+        h('input', {
+          className: 'dspi-title-input',
+          value: section.title,
+          maxLength: 80,
+          autoFocus: props.autoFocus,
+          placeholder: t('sectionTitle'),
+          'aria-label': format(t('sectionTitleOf'), { index: props.index + 1 }),
+          onChange: (event: { target: { value: string } }) => props.onChange({ ...section, title: event.target.value }),
+        }),
       ),
-      h('button', {
-        type: 'button',
-        className: 'dspi-icon-btn',
-        title: format(t('moveUpNamed'), { title: section.title || t('section') }),
-        'aria-label': format(t('moveUpNamed'), { title: section.title || t('section') }),
-        disabled: props.index === 0,
-        onClick: () => props.onMove(-1),
-      }, glyph(h, 'up', 15)),
-      h('button', {
-        type: 'button',
-        className: 'dspi-icon-btn',
-        title: format(t('moveDownNamed'), { title: section.title || t('section') }),
-        'aria-label': format(t('moveDownNamed'), { title: section.title || t('section') }),
-        disabled: props.index === props.total - 1,
-        onClick: () => props.onMove(1),
-      }, glyph(h, 'down', 15)),
-      h('button', {
-        type: 'button',
-        className: 'dspi-icon-btn dspi-icon-btn--danger',
-        title: format(t('removeNamed'), { title: section.title || t('section') }),
-        'aria-label': format(t('removeNamed'), { title: section.title || t('section') }),
-        onClick: props.onRemove,
-      }, glyph(h, 'trash', 15)),
+      h(
+        'div',
+        { className: 'dspi-card-head-side' },
+        h(
+          'span',
+          { className: 'dspi-select-wrap' },
+          h(
+            'select',
+            {
+              className: 'dspi-select',
+              value: section.position,
+              title: hint,
+              'aria-label': format(t('positionOf'), { index: props.index + 1 }),
+              onChange: (event: { target: { value: string } }) =>
+                props.onChange({ ...section, position: event.target.value as Position }),
+            },
+            h('option', { value: 'head' }, t('positionHead')),
+            h('option', { value: 'body' }, t('positionBody')),
+            h('option', { value: 'tail' }, t('positionTail')),
+          ),
+          h(
+            'svg',
+            {
+              className: 'dspi-caret',
+              viewBox: '0 0 12 12',
+              fill: 'none',
+              stroke: 'currentColor',
+              strokeWidth: '1.2',
+              strokeLinecap: 'round',
+              strokeLinejoin: 'round',
+              'aria-hidden': 'true',
+            },
+            h('path', { d: 'M3 4.6 6 7.6 9 4.6' }),
+          ),
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dspi-icon-btn',
+            title: format(t('moveUpNamed'), { title: section.title || t('section') }),
+            'aria-label': format(t('moveUpNamed'), { title: section.title || t('section') }),
+            disabled: props.index === 0,
+            onClick: () => props.onMove(-1),
+          },
+          glyph(h, 'up', 15),
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dspi-icon-btn',
+            title: format(t('moveDownNamed'), { title: section.title || t('section') }),
+            'aria-label': format(t('moveDownNamed'), { title: section.title || t('section') }),
+            disabled: props.index === props.total - 1,
+            onClick: () => props.onMove(1),
+          },
+          glyph(h, 'down', 15),
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dspi-icon-btn dspi-icon-btn--danger',
+            title: format(t('removeNamed'), { title: section.title || t('section') }),
+            'aria-label': format(t('removeNamed'), { title: section.title || t('section') }),
+            onClick: props.onRemove,
+          },
+          glyph(h, 'trash', 15),
+        ),
+      ),
     ),
-  ),
-  h('textarea', {
-    className: 'dspi-textarea',
-    value: section.text,
-    rows: Math.min(18, Math.max(5, section.text.split('\n').length + 2)),
-    placeholder: t('textPlaceholder'),
-    'aria-label': format(t('sectionTextOf'), { index: props.index + 1 }),
-    spellCheck: false,
-    onChange: (event: { target: { value: string } }) => props.onChange({ ...section, text: event.target.value }),
-  }),
-  h('div', { className: 'dspi-card-meta' },
-    h('span', null, format(t('bytes'), { bytes })),
-    h('span', { className: 'dspi-card-hint' }, hint),
-    section.enabled
-      ? (empty ? h('span', { className: 'dspi-chip dspi-chip--warn' }, t('emptyChip')) : null)
-      : h('span', { className: 'dspi-chip' }, t('disabledChip')),
-    h('label', { className: 'dspi-check', title: t('interpolateHint') },
-      h('input', {
-        type: 'checkbox',
-        checked: section.interpolate,
-        onChange: (event: { target: { checked: boolean } }) => props.onChange({ ...section, interpolate: event.target.checked }),
-      }),
-      t('interpolate'),
+    h('textarea', {
+      className: 'dspi-textarea',
+      value: section.text,
+      rows: Math.min(18, Math.max(5, section.text.split('\n').length + 2)),
+      placeholder: t('textPlaceholder'),
+      'aria-label': format(t('sectionTextOf'), { index: props.index + 1 }),
+      spellCheck: false,
+      onChange: (event: { target: { value: string } }) => props.onChange({ ...section, text: event.target.value }),
+    }),
+    h(
+      'div',
+      { className: 'dspi-card-meta' },
+      h('span', null, format(t('bytes'), { bytes })),
+      h('span', { className: 'dspi-card-hint' }, hint),
+      section.enabled
+        ? empty
+          ? h('span', { className: 'dspi-chip dspi-chip--warn' }, t('emptyChip'))
+          : null
+        : h('span', { className: 'dspi-chip' }, t('disabledChip')),
+      h(
+        'label',
+        { className: 'dspi-check', title: t('interpolateHint') },
+        h('input', {
+          type: 'checkbox',
+          checked: section.interpolate,
+          onChange: (event: { target: { checked: boolean } }) =>
+            props.onChange({ ...section, interpolate: event.target.checked }),
+        }),
+        t('interpolate'),
+      ),
     ),
-  ),
   )
 }
 
@@ -1093,29 +1149,47 @@ function SectionList(props: {
   const { sections, t } = props
 
   if (sections.length === 0) {
-    return h('div', { className: 'dspi-empty' },
+    return h(
+      'div',
+      { className: 'dspi-empty' },
       h('span', { className: 'dspi-empty-glyph' }, glyph(h, 'sections', 28)),
       h('p', { className: 'dspi-empty-title' }, t('emptyListTitle')),
       h('p', { className: 'dspi-empty-hint' }, t('emptyListHint')),
-      h('div', { className: 'dspi-empty-action' },
-        h('button', { type: 'button', className: 'dspi-btn dspi-btn--primary', onClick: props.onAdd }, `＋ ${t('addFirst')}`),
+      h(
+        'div',
+        { className: 'dspi-empty-action' },
+        h(
+          'button',
+          { type: 'button', className: 'dspi-btn dspi-btn--primary', onClick: props.onAdd },
+          `＋ ${t('addFirst')}`,
+        ),
       ),
     )
   }
 
-  return h('ol', { className: 'dspi-list' }, sections.map((section, index) => h('li', {
-    key: section.id,
-    className: 'dspi-list-item',
-  }, h(SectionCard, {
-    section,
-    index,
-    total: sections.length,
-    autoFocus: section.id === props.justAdded,
-    t,
-    onChange: (next: SectionSpec) => props.onChange(index, next),
-    onRemove: () => props.onRemove(index),
-    onMove: (delta: number) => props.onMove(index, delta),
-  }))))
+  return h(
+    'ol',
+    { className: 'dspi-list' },
+    sections.map((section, index) =>
+      h(
+        'li',
+        {
+          key: section.id,
+          className: 'dspi-list-item',
+        },
+        h(SectionCard, {
+          section,
+          index,
+          total: sections.length,
+          autoFocus: section.id === props.justAdded,
+          t,
+          onChange: (next: SectionSpec) => props.onChange(index, next),
+          onRemove: () => props.onRemove(index),
+          onMove: (delta: number) => props.onMove(index, delta),
+        }),
+      ),
+    ),
+  )
 }
 
 /** The assembled-prompt preview, shown above the editor. */
@@ -1135,105 +1209,174 @@ export function PreviewPanel(props: {
   const copyLabel = props.copying === 'copied' ? t('copied') : props.copying === 'failed' ? t('copyFailed') : t('copy')
   const copyGlyph: GlyphName = props.copying === 'copied' ? 'check' : props.copying === 'failed' ? 'warning' : 'copy'
 
-  return h(React.Fragment, null,
-    h('div', { className: 'dspi-section-head', id: 'dsh-system-prompt-insertion-preview' },
+  return h(
+    React.Fragment,
+    null,
+    h(
+      'div',
+      { className: 'dspi-section-head', id: 'dsh-system-prompt-insertion-preview' },
       h('h2', { className: 'dspi-section-title' }, t('previewTitle')),
-      h('button', {
-        type: 'button',
-        className: 'dspi-icon-btn dspi-preview-refresh',
-        onClick: props.onRefresh,
-        disabled: props.previewing,
-        'data-busy': props.previewing ? 'true' : 'false',
-        title: t('refreshPreview'),
-        'aria-label': t('refreshPreview'),
-      }, h('span', {
-        className: props.previewing ? 'dspi-spin' : undefined,
-        'aria-hidden': 'true',
-      }, glyph(h, 'refresh', 15))),
-      preview === undefined
-        ? null
-        : h('span', { className: 'dspi-section-meta' }, format(t('previewSummary'), { count: preview.sections.length, bytes: preview.bytes })),
-      preview === undefined
-        ? null
-        : h('div', { className: 'dspi-section-actions' },
-          h('button', {
-            type: 'button',
-            className: 'dspi-btn dspi-btn--sm',
-            onClick: props.onCopy,
-            disabled: preview.rendered === '',
-            title: props.copying === 'failed' ? t('copyFailedHint') : t('copy'),
-          }, glyph(h, copyGlyph, 12), copyLabel),
+      h(
+        'button',
+        {
+          type: 'button',
+          className: 'dspi-icon-btn dspi-preview-refresh',
+          onClick: props.onRefresh,
+          disabled: props.previewing,
+          'data-busy': props.previewing ? 'true' : 'false',
+          title: t('refreshPreview'),
+          'aria-label': t('refreshPreview'),
+        },
+        h(
+          'span',
+          {
+            className: props.previewing ? 'dspi-spin' : undefined,
+            'aria-hidden': 'true',
+          },
+          glyph(h, 'refresh', 15),
         ),
+      ),
+      preview === undefined
+        ? null
+        : h(
+            'span',
+            { className: 'dspi-section-meta' },
+            format(t('previewSummary'), { count: preview.sections.length, bytes: preview.bytes }),
+          ),
+      preview === undefined
+        ? null
+        : h(
+            'div',
+            { className: 'dspi-section-actions' },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'dspi-btn dspi-btn--sm',
+                onClick: props.onCopy,
+                disabled: preview.rendered === '',
+                title: props.copying === 'failed' ? t('copyFailedHint') : t('copy'),
+              },
+              glyph(h, copyGlyph, 12),
+              copyLabel,
+            ),
+          ),
     ),
     props.previewError === undefined
       ? null
-      : h('div', { className: 'dspi-banner dspi-banner--error', role: 'alert' },
-        h('span', { className: 'dspi-banner-icon' }, glyph(h, 'warning')),
-        h('div', { className: 'dspi-banner-text' }, props.previewError),
-        h('button', { type: 'button', className: 'dspi-btn dspi-btn--sm', onClick: props.onRefresh }, t('retry')),
-      ),
+      : h(
+          'div',
+          { className: 'dspi-banner dspi-banner--error', role: 'alert' },
+          h('span', { className: 'dspi-banner-icon' }, glyph(h, 'warning')),
+          h('div', { className: 'dspi-banner-text' }, props.previewError),
+          h('button', { type: 'button', className: 'dspi-btn dspi-btn--sm', onClick: props.onRefresh }, t('retry')),
+        ),
     preview === undefined
-      ? (props.previewError === undefined
-        ? h('div', { className: 'dspi-panel dspi-panel--idle' },
-          props.previewing
-            ? h('div', { className: 'dspi-loading' },
-              h('span', { className: 'dspi-spinner', 'aria-hidden': 'true' }),
-              h('span', null, t('previewing')),
-            )
-            : h('p', null, t('previewNone')),
-        )
-        : null)
-      : h('div', { className: 'dspi-panel' },
-        props.dirty ? h('p', { className: 'dspi-note dspi-note--warn' }, t('previewStale')) : null,
-        h('div', { className: 'dspi-inline' },
-          h('span', null, t('variables')),
-          preview.variables.length === 0
-            ? h('span', null, '—')
-            : preview.variables.map((name) => h('code', { key: name, className: 'dspi-var' }, name)),
-        ),
-        h('div', null,
-          h('h3', { className: 'dspi-subhead' }, t('warnings')),
-          preview.warnings.length === 0
-            ? h('div', { className: 'dspi-check-row dspi-check-row--ok' },
-              h('span', { className: 'dspi-check-icon' }, glyph(h, 'check', 12)),
-              h('span', null, t('noWarnings')),
-            )
-            : h('ul', { className: 'dspi-checks' }, preview.warnings.map((warning, index) => h('li', {
-              key: `${warning.code}-${warning.sectionId ?? index}`,
-              className: 'dspi-check-row',
-            },
-            h('span', { className: 'dspi-check-dot', 'aria-hidden': 'true' }),
-            h('span', null, warningText(t, warning)),
-            ))),
-        ),
-        h('div', { className: 'dspi-table-scroll' },
-          h('table', { className: 'dspi-table' },
-            h('thead', null,
-              h('tr', null,
-                h('th', { scope: 'col', className: 'dspi-col-index' }, '#'),
-                h('th', { scope: 'col', className: 'dspi-col-order' }, t('orderShort')),
-                h('th', { scope: 'col' }, t('section')),
-                h('th', { scope: 'col', className: 'dspi-col-bytes' }, t('bytesShort')),
+      ? props.previewError === undefined
+        ? h(
+            'div',
+            { className: 'dspi-panel dspi-panel--idle' },
+            props.previewing
+              ? h(
+                  'div',
+                  { className: 'dspi-loading' },
+                  h('span', { className: 'dspi-spinner', 'aria-hidden': 'true' }),
+                  h('span', null, t('previewing')),
+                )
+              : h('p', null, t('previewNone')),
+          )
+        : null
+      : h(
+          'div',
+          { className: 'dspi-panel' },
+          props.dirty ? h('p', { className: 'dspi-note dspi-note--warn' }, t('previewStale')) : null,
+          h(
+            'div',
+            { className: 'dspi-inline' },
+            h('span', null, t('variables')),
+            preview.variables.length === 0
+              ? h('span', null, '—')
+              : preview.variables.map((name) => h('code', { key: name, className: 'dspi-var' }, name)),
+          ),
+          h(
+            'div',
+            null,
+            h('h3', { className: 'dspi-subhead' }, t('warnings')),
+            preview.warnings.length === 0
+              ? h(
+                  'div',
+                  { className: 'dspi-check-row dspi-check-row--ok' },
+                  h('span', { className: 'dspi-check-icon' }, glyph(h, 'check', 12)),
+                  h('span', null, t('noWarnings')),
+                )
+              : h(
+                  'ul',
+                  { className: 'dspi-checks' },
+                  preview.warnings.map((warning, index) =>
+                    h(
+                      'li',
+                      {
+                        key: `${warning.code}-${warning.sectionId ?? index}`,
+                        className: 'dspi-check-row',
+                      },
+                      h('span', { className: 'dspi-check-dot', 'aria-hidden': 'true' }),
+                      h('span', null, warningText(t, warning)),
+                    ),
+                  ),
+                ),
+          ),
+          h(
+            'div',
+            { className: 'dspi-table-scroll' },
+            h(
+              'table',
+              { className: 'dspi-table' },
+              h(
+                'thead',
+                null,
+                h(
+                  'tr',
+                  null,
+                  h('th', { scope: 'col', className: 'dspi-col-index' }, '#'),
+                  h('th', { scope: 'col', className: 'dspi-col-order' }, t('orderShort')),
+                  h('th', { scope: 'col' }, t('section')),
+                  h('th', { scope: 'col', className: 'dspi-col-bytes' }, t('bytesShort')),
+                ),
+              ),
+              h(
+                'tbody',
+                null,
+                preview.sections.map((section) =>
+                  h(
+                    'tr',
+                    {
+                      key: `${section.name}-${section.index}`,
+                      'data-ours': section.ours ? 'true' : 'false',
+                    },
+                    h('td', null, String(section.index + 1).padStart(2, '0')),
+                    h('td', null, section.order === undefined ? '—' : String(section.order)),
+                    h(
+                      'td',
+                      null,
+                      h(
+                        'span',
+                        { className: 'dspi-name-cell' },
+                        h('span', { className: 'dspi-name' }, section.name),
+                        section.ours ? h('span', { className: 'dspi-tag' }, t('ours')) : null,
+                      ),
+                    ),
+                    h('td', { className: 'dspi-col-bytes' }, `${section.bytes}B`),
+                  ),
+                ),
               ),
             ),
-            h('tbody', null, preview.sections.map((section) => h('tr', {
-              key: `${section.name}-${section.index}`,
-              'data-ours': section.ours ? 'true' : 'false',
-            },
-            h('td', null, String(section.index + 1).padStart(2, '0')),
-            h('td', null, section.order === undefined ? '—' : String(section.order)),
-            h('td', null,
-              h('span', { className: 'dspi-name-cell' },
-                h('span', { className: 'dspi-name' }, section.name),
-                section.ours ? h('span', { className: 'dspi-tag' }, t('ours')) : null,
-              ),
-            ),
-            h('td', { className: 'dspi-col-bytes' }, `${section.bytes}B`),
-            ))),
+          ),
+          h(
+            'pre',
+            { className: 'dspi-pre', tabIndex: 0, 'aria-label': t('previewTitle') },
+            preview.rendered === '' ? '—' : preview.rendered,
           ),
         ),
-        h('pre', { className: 'dspi-pre', tabIndex: 0, 'aria-label': t('previewTitle') }, preview.rendered === '' ? '—' : preview.rendered),
-      ),
   )
 }
 
@@ -1347,36 +1490,39 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
    * the preview disagreeing with the control until Save. Only the saved
    * document's `enabled` field is sent; unsaved section edits stay staged.
    */
-  const toggleEnabled = React.useCallback((next: boolean) => {
-    if (payload === undefined || draft === undefined || saving) return
-    const previous = payload.state.enabled
-    setSaving(true)
-    setError(undefined)
-    setDraft({ ...draft, enabled: next })
-    fetch(`${API}/state`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ ...payload.state, enabled: next }),
-    })
-      .then((response) => readJson(response))
-      .then((body) => {
-        setSaving(false)
-        if (body.ok === true) {
-          const applied = payloadFrom(body, 'memory')
-          setPayload(applied)
-          setDraft((current) => current === undefined ? applied.state : { ...current, enabled: next })
-          runPreview()
-          return
-        }
-        setDraft((current) => current === undefined ? current : { ...current, enabled: previous })
-        setError(errorText(body, t('saveFailed')))
+  const toggleEnabled = React.useCallback(
+    (next: boolean) => {
+      if (payload === undefined || draft === undefined || saving) return
+      const previous = payload.state.enabled
+      setSaving(true)
+      setError(undefined)
+      setDraft({ ...draft, enabled: next })
+      fetch(`${API}/state`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ ...payload.state, enabled: next }),
       })
-      .catch((cause: unknown) => {
-        setSaving(false)
-        setDraft((current) => current === undefined ? current : { ...current, enabled: previous })
-        setError(`${t('saveFailed')}: ${cause instanceof Error ? cause.message : String(cause)}`)
-      })
-  }, [draft, payload, runPreview, saving, t])
+        .then((response) => readJson(response))
+        .then((body) => {
+          setSaving(false)
+          if (body.ok === true) {
+            const applied = payloadFrom(body, 'memory')
+            setPayload(applied)
+            setDraft((current) => (current === undefined ? applied.state : { ...current, enabled: next }))
+            runPreview()
+            return
+          }
+          setDraft((current) => (current === undefined ? current : { ...current, enabled: previous }))
+          setError(errorText(body, t('saveFailed')))
+        })
+        .catch((cause: unknown) => {
+          setSaving(false)
+          setDraft((current) => (current === undefined ? current : { ...current, enabled: previous }))
+          setError(`${t('saveFailed')}: ${cause instanceof Error ? cause.message : String(cause)}`)
+        })
+    },
+    [draft, payload, runPreview, saving, t],
+  )
 
   // Cmd/Ctrl+S saves the staged document, like every other editor on the desktop.
   React.useEffect(() => {
@@ -1402,9 +1548,11 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
   }, [])
 
   const removeSection = React.useCallback((index: number) => {
-    setDraft((current) => current === undefined
-      ? current
-      : { ...current, sections: current.sections.filter((_, position) => position !== index) })
+    setDraft((current) =>
+      current === undefined
+        ? current
+        : { ...current, sections: current.sections.filter((_, position) => position !== index) },
+    )
   }, [])
 
   const moveSection = React.useCallback((index: number, delta: number) => {
@@ -1423,20 +1571,25 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
   const addSection = React.useCallback(() => {
     const id = newId()
     setJustAdded(id)
-    setDraft((current) => current === undefined
-      ? current
-      : {
-        ...current,
-        sections: [...current.sections, {
-          id,
-          title: `${t('section')} ${current.sections.length + 1}`,
-          text: '',
-          position: 'tail',
-          order: null,
-          enabled: true,
-          interpolate: false,
-        }],
-      })
+    setDraft((current) =>
+      current === undefined
+        ? current
+        : {
+            ...current,
+            sections: [
+              ...current.sections,
+              {
+                id,
+                title: `${t('section')} ${current.sections.length + 1}`,
+                text: '',
+                position: 'tail',
+                order: null,
+                enabled: true,
+                interpolate: false,
+              },
+            ],
+          },
+    )
   }, [t])
 
   const copyRendered = React.useCallback(() => {
@@ -1455,25 +1608,34 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
     )
   }, [preview])
 
-  const shell = (content: unknown[]): unknown => h('div', { className: 'dspi-root' },
-    h('style', { 'data-dsh-system-prompt-insertion': 'styles' }, PANEL_CSS),
-    h('div', { className: 'dspi-scroll' },
-      h('div', { className: 'dspi-content' }, ...content)),
-  )
+  const shell = (content: unknown[]): unknown =>
+    h(
+      'div',
+      { className: 'dspi-root' },
+      h('style', { 'data-dsh-system-prompt-insertion': 'styles' }, PANEL_CSS),
+      h('div', { className: 'dspi-scroll' }, h('div', { className: 'dspi-content' }, ...content)),
+    )
 
-  const heading = (extra?: unknown, actions?: unknown): unknown => h('header', { className: 'dspi-head' },
-    h('div', { className: 'dspi-head-main' },
-      h('h1', { className: 'dspi-title' }, t('title')),
-      h('p', { className: 'dspi-subtitle' }, t('description')),
-      extra ?? null,
-    ),
-    actions ?? null,
-  )
+  const heading = (extra?: unknown, actions?: unknown): unknown =>
+    h(
+      'header',
+      { className: 'dspi-head' },
+      h(
+        'div',
+        { className: 'dspi-head-main' },
+        h('h1', { className: 'dspi-title' }, t('title')),
+        h('p', { className: 'dspi-subtitle' }, t('description')),
+        extra ?? null,
+      ),
+      actions ?? null,
+    )
 
   if (phase === 'loading') {
     return shell([
       heading(),
-      h('div', { className: 'dspi-loading', role: 'status' },
+      h(
+        'div',
+        { className: 'dspi-loading', role: 'status' },
         h('span', { className: 'dspi-spinner', 'aria-hidden': 'true' }),
         h('span', null, t('loading')),
       ),
@@ -1485,9 +1647,13 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
   if (phase === 'error' || draft === undefined || payload === undefined) {
     return shell([
       heading(),
-      h('div', { className: 'dspi-state' },
+      h(
+        'div',
+        { className: 'dspi-state' },
         h('span', { className: 'dspi-state-icon' }, glyph(h, 'warning', 16)),
-        h('div', { className: 'dspi-state-body' },
+        h(
+          'div',
+          { className: 'dspi-state-body' },
           h('p', { className: 'dspi-state-title' }, t('loadFailed')),
           h('p', { className: 'dspi-state-hint' }, withoutPrefix(error, t('loadFailed')) ?? t('loadFailed')),
         ),
@@ -1503,13 +1669,19 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
 
   return shell([
     heading(
-      h('div', { className: 'dspi-meta' },
+      h(
+        'div',
+        { className: 'dspi-meta' },
         h('span', null, `${t('pathLabel')} `, h('code', { title: payload.path }, payload.path)),
         h('span', { className: 'dspi-origin', 'data-origin': payload.origin }, origin),
         h('span', { title: t('tailBaseHint') }, format(t('tailBase'), { order: payload.orderBases.tailBase })),
       ),
-      h('div', { className: 'dspi-head-actions' },
-        h('div', { className: 'dspi-master', title: t('enabledHint') },
+      h(
+        'div',
+        { className: 'dspi-head-actions' },
+        h(
+          'div',
+          { className: 'dspi-master', title: t('enabledHint') },
           h('span', null, t('enabled')),
           h(Switch, {
             checked: draft.enabled,
@@ -1522,27 +1694,39 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
       ),
     ),
 
-    error === undefined ? null : h('div', { className: 'dspi-banner dspi-banner--error', role: 'alert' },
-      h('span', { className: 'dspi-banner-icon' }, glyph(h, 'warning')),
-      h('div', { className: 'dspi-banner-text' }, error),
-      h('button', {
-        type: 'button',
-        className: 'dspi-icon-btn',
-        'aria-label': t('dismiss'),
-        title: t('dismiss'),
-        onClick: () => setError(undefined),
-      }, glyph(h, 'close')),
-    ),
+    error === undefined
+      ? null
+      : h(
+          'div',
+          { className: 'dspi-banner dspi-banner--error', role: 'alert' },
+          h('span', { className: 'dspi-banner-icon' }, glyph(h, 'warning')),
+          h('div', { className: 'dspi-banner-text' }, error),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dspi-icon-btn',
+              'aria-label': t('dismiss'),
+              title: t('dismiss'),
+              onClick: () => setError(undefined),
+            },
+            glyph(h, 'close'),
+          ),
+        ),
 
     showStoreWarning
-      ? h('div', { className: 'dspi-banner dspi-banner--warn', role: 'status' },
-        h('span', { className: 'dspi-banner-icon' }, glyph(h, 'warning')),
-        h('div', { className: 'dspi-banner-text' }, format(t('warnStoreError'), { message: payload.error ?? '' })),
-      )
+      ? h(
+          'div',
+          { className: 'dspi-banner dspi-banner--warn', role: 'status' },
+          h('span', { className: 'dspi-banner-icon' }, glyph(h, 'warning')),
+          h('div', { className: 'dspi-banner-text' }, format(t('warnStoreError'), { message: payload.error ?? '' })),
+        )
       : null,
 
     // The preview comes first: it is the outcome the editor exists to shape.
-    h('section', { className: 'dspi-section dspi-section--preview' },
+    h(
+      'section',
+      { className: 'dspi-section dspi-section--preview' },
       h(PreviewPanel, {
         preview,
         previewing,
@@ -1555,10 +1739,18 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
       }),
     ),
 
-    h('section', { className: 'dspi-section' },
-      h('div', { className: 'dspi-section-head' },
+    h(
+      'section',
+      { className: 'dspi-section' },
+      h(
+        'div',
+        { className: 'dspi-section-head' },
         h('h2', { className: 'dspi-section-title' }, t('sectionsTitle')),
-        h('span', { className: 'dspi-section-meta' }, format(t('sectionsSummary'), { count: draft.sections.length, registered })),
+        h(
+          'span',
+          { className: 'dspi-section-meta' },
+          format(t('sectionsSummary'), { count: draft.sections.length, registered }),
+        ),
       ),
       h(SectionList, {
         sections: draft.sections,
@@ -1571,26 +1763,46 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
       }),
       draft.sections.length === 0
         ? null
-        : h('button', {
-          type: 'button',
-          className: 'dspi-add',
-          onClick: addSection,
-        }, `＋ ${t('add')}`),
-      h('div', { className: 'dspi-settings-actions' },
-        h('div', { className: 'dspi-status', role: 'status', 'aria-live': 'polite' },
-          h('span', { className: 'dspi-status-dot', 'data-dirty': dirty || saving ? 'true' : 'false', 'aria-hidden': 'true' }),
+        : h(
+            'button',
+            {
+              type: 'button',
+              className: 'dspi-add',
+              onClick: addSection,
+            },
+            `＋ ${t('add')}`,
+          ),
+      h(
+        'div',
+        { className: 'dspi-settings-actions' },
+        h(
+          'div',
+          { className: 'dspi-status', role: 'status', 'aria-live': 'polite' },
+          h('span', {
+            className: 'dspi-status-dot',
+            'data-dirty': dirty || saving ? 'true' : 'false',
+            'aria-hidden': 'true',
+          }),
           h('span', null, saving ? t('saving') : dirty ? t('statusDirty') : t('statusSaved')),
         ),
         dirty
-          ? h('button', { type: 'button', className: 'dspi-btn', disabled: saving, onClick: () => setDraft(payload.state) }, t('revert'))
+          ? h(
+              'button',
+              { type: 'button', className: 'dspi-btn', disabled: saving, onClick: () => setDraft(payload.state) },
+              t('revert'),
+            )
           : null,
-        h('button', {
-          type: 'button',
-          className: 'dspi-btn dspi-btn--primary',
-          onClick: save,
-          disabled: !dirty || saving,
-          title: saveHint,
-        }, saving ? t('saving') : t('save')),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dspi-btn dspi-btn--primary',
+            onClick: save,
+            disabled: !dirty || saving,
+            title: saveHint,
+          },
+          saving ? t('saving') : t('save'),
+        ),
       ),
     ),
   ])
@@ -1614,20 +1826,30 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
 
   ctx.effect(() => {
-    const offRow = ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
-      name: 'sidebar.panellist',
-      id: PANEL_ID,
-      order: PANEL_ORDER,
-      // The shell re-reads this thunk on every projection, so the row follows
-      // the active locale without re-registering.
-      label: () => t('nav'),
-    }, PanelIcon))
+    const offRow = ctx.slots.inject('sidebar.panellist', () =>
+      ctx.slots.register(
+        {
+          name: 'sidebar.panellist',
+          id: PANEL_ID,
+          order: PANEL_ORDER,
+          // The shell re-reads this thunk on every projection, so the row follows
+          // the active locale without re-registering.
+          label: () => t('nav'),
+        },
+        PanelIcon,
+      ),
+    )
 
-    const offPanel = ctx.slots.inject('main', () => ctx.slots.register({
-      name: 'main',
-      key: PANEL_ID,
-      inject: () => ({ t }),
-    }, PromptInsertionPanel))
+    const offPanel = ctx.slots.inject('main', () =>
+      ctx.slots.register(
+        {
+          name: 'main',
+          key: PANEL_ID,
+          inject: () => ({ t }),
+        },
+        PromptInsertionPanel,
+      ),
+    )
 
     return () => {
       offPanel()

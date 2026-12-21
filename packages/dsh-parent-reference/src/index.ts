@@ -61,11 +61,7 @@ export class ParentFileReferenceService extends LocalFileReferenceService {
    * that could be parent-relative, so ordinary completion keeps its exact
    * original path.
    */
-  override async list(
-    agent: Agent,
-    query: string,
-    signal: AbortSignal,
-  ): Promise<FileReferenceCandidate[]> {
+  override async list(agent: Agent, query: string, signal: AbortSignal): Promise<FileReferenceCandidate[]> {
     if (!looksLikeParentQuery(query)) return super.list(agent, query, signal)
     const root = await this.ctx.workingDirectory.ensure(agent, signal)
     const listing = resolveParentQuery(root, query)

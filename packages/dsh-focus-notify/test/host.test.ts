@@ -75,7 +75,7 @@ async function realHost() {
       new UiSessionService(ctx, statusStore)
       new SessionsService(ctx, listStore)
       new UiWorkspaceService(ctx, opened)
-    }
+    },
   })
   await host.ready
   host.publishList({ 's-current': currentRow('当前这个对话'), 's-other': row('别的对话') })
@@ -99,7 +99,7 @@ test('真实 cordis 宿主：点击通知把会话切到 uiWorkspace 上（接�
   const { opened, host } = await realHost()
   host.publishStatus({
     's-current': { running: false },
-    's-other': { running: true, pendingInteraction: wait('approval:real') }
+    's-other': { running: true, pendingInteraction: wait('approval:real') },
   })
   const notification = host.last()
   assert.ok(notification, '别的会话的等待应该弹出来')
@@ -139,29 +139,29 @@ async function fiberHost({ splitStatus }) {
         apply: (fiber) => {
           if (splitStatus) new SplitUiSessionService(fiber)
           else new UiSessionService(fiber, statusStore)
-        }
+        },
       })
       if (splitStatus) {
         ctx.plugin({
           name: 'ui-session-status',
           apply: (fiber) => {
             new UiSessionStatusService(fiber, statusStore)
-          }
+          },
         })
       }
       ctx.plugin({
         name: 'sessions',
         apply: (fiber) => {
           new SessionsService(fiber, listStore)
-        }
+        },
       })
       ctx.plugin({
         name: 'ui-workspace',
         apply: (fiber) => {
           new UiWorkspaceService(fiber, opened)
-        }
+        },
       })
-    }
+    },
   })
   await host.ready
   // The provider row may still be activating when the plugin's first bind runs.

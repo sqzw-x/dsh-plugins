@@ -25,14 +25,14 @@ import type { CompactionEngine } from '@deepseek-ai/dsh-compaction'
 
 /** The one method this module reads from `@deepseek-ai/dsh-agent-preset-registry`. */
 interface PresetServiceLookup {
-	/**
-	 * Read a service supplied inside an Agent's isolated preset group.
-	 *
-	 * @param agent - Agent (or anything carrying its context) whose composition is queried.
-	 * @param name - Cordis service name.
-	 * @returns the service, or `undefined` when that Agent's composition provides none.
-	 */
-	serviceFor?: (agent: object, name: string) => unknown
+  /**
+   * Read a service supplied inside an Agent's isolated preset group.
+   *
+   * @param agent - Agent (or anything carrying its context) whose composition is queried.
+   * @param name - Cordis service name.
+   * @returns the service, or `undefined` when that Agent's composition provides none.
+   */
+  serviceFor?: (agent: object, name: string) => unknown
 }
 
 /**
@@ -48,9 +48,11 @@ interface PresetServiceLookup {
  * @returns the preset-scoped backend, or `undefined`.
  */
 export function scopedCompactionFor(ctx: Context, agent: object | undefined): CompactionEngine | undefined {
-	if (agent === undefined) return undefined
-	const lookup = (ctx as Context & { get: (name: string) => unknown }).get('agentPresets') as PresetServiceLookup | undefined
-	return untraced(lookup?.serviceFor?.(agent, 'compaction')) as CompactionEngine | undefined
+  if (agent === undefined) return undefined
+  const lookup = (ctx as Context & { get: (name: string) => unknown }).get('agentPresets') as
+    | PresetServiceLookup
+    | undefined
+  return untraced(lookup?.serviceFor?.(agent, 'compaction')) as CompactionEngine | undefined
 }
 
 /**
@@ -67,7 +69,7 @@ export function scopedCompactionFor(ctx: Context, agent: object | undefined): Co
  * @returns the same value, or the proxy's target when it is a traceable proxy.
  */
 export function untraced(value: unknown): unknown {
-	if (typeof value !== 'object' || value === null) return value
-	const original = (value as Record<symbol, unknown>)[Symbol.for('cordis.original')]
-	return original ?? value
+  if (typeof value !== 'object' || value === null) return value
+  const original = (value as Record<symbol, unknown>)[Symbol.for('cordis.original')]
+  return original ?? value
 }

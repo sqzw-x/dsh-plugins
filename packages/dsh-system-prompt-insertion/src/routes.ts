@@ -65,7 +65,11 @@ export interface StatePayload {
 /** One JSON response envelope. */
 type Envelope = { ok: true } & Record<string, unknown>
 
-function sendJson(res: ServerResponse, status: number, payload: Envelope | { ok: false; error: { code: string; message: string } }): void {
+function sendJson(
+  res: ServerResponse,
+  status: number,
+  payload: Envelope | { ok: false; error: { code: string; message: string } },
+): void {
   const body = JSON.stringify(payload)
   res.statusCode = status
   res.setHeader('content-type', 'application/json; charset=utf-8')
@@ -97,7 +101,8 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
   for await (const chunk of req) {
     const buffer = typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer)
     total += buffer.length
-    if (total > MAX_BODY_BYTES) throw Object.assign(new Error('request body is too large'), { status: 413, code: 'too-large' })
+    if (total > MAX_BODY_BYTES)
+      throw Object.assign(new Error('request body is too large'), { status: 413, code: 'too-large' })
     chunks.push(buffer)
   }
   const text = Buffer.concat(chunks).toString('utf8')
@@ -122,7 +127,7 @@ function statePayload(deps: RouteDeps): StatePayload {
     state,
     path: deps.store.displayPath(),
     origin: deps.store.origin(),
-    ...error === undefined ? {} : { error },
+    ...(error === undefined ? {} : { error }),
     orderBases: deps.registrar.orderBases(),
     registered: deps.registrar.registeredNames(),
   }
@@ -140,62 +145,72 @@ function statePayload(deps: RouteDeps): StatePayload {
 export function registerRoutes(ctx: Context, deps: RouteDeps): void {
   ctx.inject(['webServer'], (webCtx) => {
     webCtx.effect(
-      () => webCtx.webServer.register({
-        kind: 'exact',
-        path: `${ROUTE_PREFIX}/state`,
-        handler: async (req, res) => {
-          if (!sameOrigin(req)) return reject(res, 403, 'cross-origin', 'cross-origin request refused')
-          if (req.method === 'GET') {
-            sendJson(res, 200, { ok: true, ...statePayload(deps) })
-            return
-          }
-          if (req.method !== 'POST') {
-            res.setHeader('allow', 'GET, POST')
-            return reject(res, 405, 'method-not-allowed', 'use GET or POST')
-          }
-          const contentType = String(req.headers['content-type'] ?? '')
-          if (!contentType.toLowerCase().startsWith('application/json')) {
-            return reject(res, 415, 'unsupported-media-type', 'send application/json')
-          }
-          try {
-            const body = await readJsonBody(req)
-            const next = deps.store.save(body)
-            deps.registrar.sync()
-            deps.logger.info(
-              `system-prompt-insertion: saved ${next.sections.length} section(s); ${deps.registrar.registeredNames().length} registered`,
-            )
-            sendJson(res, 200, { ok: true, ...statePayload(deps) })
-          } catch (error) {
-            if (error instanceof StateValidationError) return reject(res, 422, 'invalid-state', error.message)
-            const status = typeof (error as { status?: unknown }).status === 'number' ? (error as { status: number }).status : 500
-            const code = typeof (error as { code?: unknown }).code === 'string' ? (error as { code: string }).code : 'write-failed'
-            deps.logger.warn(`system-prompt-insertion: save failed (${code}): ${error instanceof Error ? error.message : String(error)}`)
-            reject(res, status, code, error instanceof Error ? error.message : String(error))
-          }
-        },
-      }),
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: `${ROUTE_PREFIX}/state`,
+          handler: async (req, res) => {
+            if (!sameOrigin(req)) return reject(res, 403, 'cross-origin', 'cross-origin request refused')
+            if (req.method === 'GET') {
+              sendJson(res, 200, { ok: true, ...statePayload(deps) })
+              return
+            }
+            if (req.method !== 'POST') {
+              res.setHeader('allow', 'GET, POST')
+              return reject(res, 405, 'method-not-allowed', 'use GET or POST')
+            }
+            const contentType = String(req.headers['content-type'] ?? '')
+            if (!contentType.toLowerCase().startsWith('application/json')) {
+              return reject(res, 415, 'unsupported-media-type', 'send application/json')
+            }
+            try {
+              const body = await readJsonBody(req)
+              const next = deps.store.save(body)
+              deps.registrar.sync()
+              deps.logger.info(
+                `system-prompt-insertion: saved ${next.sections.length} section(s); ${deps.registrar.registeredNames().length} registered`,
+              )
+              sendJson(res, 200, { ok: true, ...statePayload(deps) })
+            } catch (error) {
+              if (error instanceof StateValidationError) return reject(res, 422, 'invalid-state', error.message)
+              const status =
+                typeof (error as { status?: unknown }).status === 'number' ? (error as { status: number }).status : 500
+              const code =
+                typeof (error as { code?: unknown }).code === 'string'
+                  ? (error as { code: string }).code
+                  : 'write-failed'
+              deps.logger.warn(
+                `system-prompt-insertion: save failed (${code}): ${error instanceof Error ? error.message : String(error)}`,
+              )
+              reject(res, status, code, error instanceof Error ? error.message : String(error))
+            }
+          },
+        }),
       `system-prompt-insertion: ${ROUTE_PREFIX}/state`,
     )
 
     webCtx.effect(
-      () => webCtx.webServer.register({
-        kind: 'exact',
-        path: `${ROUTE_PREFIX}/preview`,
-        handler: async (req, res) => {
-          if (!sameOrigin(req)) return reject(res, 403, 'cross-origin', 'cross-origin request refused')
-          if (req.method !== 'GET') {
-            res.setHeader('allow', 'GET')
-            return reject(res, 405, 'method-not-allowed', 'use GET')
-          }
-          try {
-            const preview = await deps.preview()
-            sendJson(res, 200, { ok: true, ...preview })
-          } catch (error) {
-            deps.logger.warn(`system-prompt-insertion: preview failed: ${error instanceof Error ? error.message : String(error)}`)
-            reject(res, 500, 'preview-failed', error instanceof Error ? error.message : String(error))
-          }
-        },
-      }),
+      () =>
+        webCtx.webServer.register({
+          kind: 'exact',
+          path: `${ROUTE_PREFIX}/preview`,
+          handler: async (req, res) => {
+            if (!sameOrigin(req)) return reject(res, 403, 'cross-origin', 'cross-origin request refused')
+            if (req.method !== 'GET') {
+              res.setHeader('allow', 'GET')
+              return reject(res, 405, 'method-not-allowed', 'use GET')
+            }
+            try {
+              const preview = await deps.preview()
+              sendJson(res, 200, { ok: true, ...preview })
+            } catch (error) {
+              deps.logger.warn(
+                `system-prompt-insertion: preview failed: ${error instanceof Error ? error.message : String(error)}`,
+              )
+              reject(res, 500, 'preview-failed', error instanceof Error ? error.message : String(error))
+            }
+          },
+        }),
       `system-prompt-insertion: ${ROUTE_PREFIX}/preview`,
     )
   })

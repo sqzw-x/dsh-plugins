@@ -23,7 +23,10 @@ export interface ShellEnvService {
 }
 
 /** One route the web server can serve. */
-export type WebRouteHandler = (request: import('node:http').IncomingMessage, response: import('node:http').ServerResponse) => unknown
+export type WebRouteHandler = (
+  request: import('node:http').IncomingMessage,
+  response: import('node:http').ServerResponse,
+) => unknown
 
 /** The slice of the web server service this plugin uses. */
 export interface WebServerLike {

@@ -9,13 +9,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { FakePromptProjections } from 'dsh-plugin-toolkit/test'
 
-import {
-  PromptStore,
-  SectionRegistrar,
-  buildPreview,
-  emptyState,
-  registerRoutes,
-} from '../lib/index.js'
+import { PromptStore, SectionRegistrar, buildPreview, emptyState, registerRoutes } from '../lib/index.js'
 
 function tick() {
   return new Promise((resolve) => setTimeout(resolve, 30))
@@ -50,7 +44,7 @@ function request(method, body, headers = {}) {
     method,
     headers: {
       host: '127.0.0.1:54587',
-      ...body === undefined ? {} : { 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       ...headers,
     },
     url: '/',
@@ -131,15 +125,17 @@ test('POST /state persists, registers and answers with the new document', async 
   const document = {
     version: 1,
     enabled: true,
-    sections: [{
-      id: 's-abcdef',
-      title: 'Rules',
-      text: 'SAVED-TEXT',
-      position: 'tail',
-      order: null,
-      enabled: true,
-      interpolate: false,
-    }],
+    sections: [
+      {
+        id: 's-abcdef',
+        title: 'Rules',
+        text: 'SAVED-TEXT',
+        position: 'tail',
+        order: null,
+        enabled: true,
+        interpolate: false,
+      },
+    ],
   }
   const result = await call('/dsh-system-prompt-insertion/state', 'POST', document)
   assert.equal(result.status, 200)
@@ -165,16 +161,22 @@ test('POST /state rejects an invalid document with 422 and keeps the file intact
 
 test('writes require JSON and a same-origin request', async (t) => {
   const { call } = await withRoutes(t)
-  const wrongType = await call('/dsh-system-prompt-insertion/state', 'POST', undefined, { 'content-type': 'text/plain' })
+  const wrongType = await call('/dsh-system-prompt-insertion/state', 'POST', undefined, {
+    'content-type': 'text/plain',
+  })
   // No body means no content-type header was synthesized; the handler still
   // refuses a non-JSON write.
   assert.equal(wrongType.status, 415)
 
-  const crossSite = await call('/dsh-system-prompt-insertion/state', 'POST', emptyState(), { origin: 'https://evil.example' })
+  const crossSite = await call('/dsh-system-prompt-insertion/state', 'POST', emptyState(), {
+    origin: 'https://evil.example',
+  })
   assert.equal(crossSite.status, 403)
   assert.equal(crossSite.json.error.code, 'cross-origin')
 
-  const sameSite = await call('/dsh-system-prompt-insertion/state', 'POST', emptyState(), { origin: 'http://127.0.0.1:54587' })
+  const sameSite = await call('/dsh-system-prompt-insertion/state', 'POST', emptyState(), {
+    origin: 'http://127.0.0.1:54587',
+  })
   assert.equal(sameSite.status, 200)
 })
 
@@ -183,15 +185,17 @@ test('GET /preview assembles the current prompt', async (t) => {
   await call('/dsh-system-prompt-insertion/state', 'POST', {
     version: 1,
     enabled: true,
-    sections: [{
-      id: 's-abcdef',
-      title: 'Rules',
-      text: 'PREVIEW-FROM-ROUTE',
-      position: 'tail',
-      order: null,
-      enabled: true,
-      interpolate: false,
-    }],
+    sections: [
+      {
+        id: 's-abcdef',
+        title: 'Rules',
+        text: 'PREVIEW-FROM-ROUTE',
+        position: 'tail',
+        order: null,
+        enabled: true,
+        interpolate: false,
+      },
+    ],
   })
   const result = await call('/dsh-system-prompt-insertion/preview', 'GET')
   assert.equal(result.status, 200)

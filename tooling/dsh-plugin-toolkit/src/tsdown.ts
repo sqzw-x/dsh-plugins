@@ -55,7 +55,13 @@ export interface PluginBuildOptions {
  * @param options - what to build.
  * @returns the tsdown config array.
  */
-export function pluginBuild({ id, client = true, dts = true, clean = true, extraEntries = [] }: PluginBuildOptions): UserConfig[] {
+export function pluginBuild({
+  id,
+  client = true,
+  dts = true,
+  clean = true,
+  extraEntries = [],
+}: PluginBuildOptions): UserConfig[] {
   if (typeof id !== 'string' || id.trim() === '') throw new Error('pluginBuild: `id` must be the package name')
   const configs: UserConfig[] = [
     {

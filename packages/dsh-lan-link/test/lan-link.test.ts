@@ -30,13 +30,13 @@ function fakeContext({ webServer, connection, shellEnv, profile, emit, on } = {}
       info() {},
       warn(message) {
         if (process.env.LAN_LINK_DEBUG !== undefined) console.error('[lan-link warning]', message)
-      }
+      },
     },
-    ...emit === undefined ? {} : { emit },
-    ...on === undefined ? {} : { on },
+    ...(emit === undefined ? {} : { emit }),
+    ...(on === undefined ? {} : { on }),
     dispose: () => {
       for (const disposer of effects) disposer?.()
-    }
+    },
   }
 }
 
@@ -153,7 +153,7 @@ test('writes one link per address, 0600, and registers DSH_LAN_LINK once', async
         registered[0].resolve().DSH_LAN_LINK,
         expectedLast === undefined
           ? 'http://127.0.0.1:19387/?token=fake-token'
-          : `http://${expectedLast}:19387/?token=fake-token`
+          : `http://${expectedLast}:19387/?token=fake-token`,
       )
 
       await new Promise((resolve) => setTimeout(resolve, 80))
@@ -211,8 +211,8 @@ test('survives a throwing connection service', async () => {
       connection: {
         authenticatedUrl: () => {
           throw new Error('no connection')
-        }
-      }
+        },
+      },
     })
     try {
       assert.doesNotThrow(() => apply(ctx, { writeFile: true, intervalMs: 20 }))
@@ -250,7 +250,7 @@ test('gateway: starts on the requested interface, publishes its link first, and 
       webServer: { port: upstreamPort },
       // Mimics the real service: appends the launch token to any authority.
       connection: { authenticatedUrl: (base) => `${base.replace(/\/$/, '')}/?token=fake-token` },
-      shellEnv: { register: (entry) => registered.push(entry) }
+      shellEnv: { register: (entry) => registered.push(entry) },
     })
     try {
       // The production shape: every interface, with the allow list narrowing
@@ -258,7 +258,13 @@ test('gateway: starts on the requested interface, publishes its link first, and 
       apply(ctx, {
         writeFile: true,
         intervalMs: 20,
-        gateway: { enabled: true, listenHost: '0.0.0.0', listenPort: 0, allowCidrs: ['127.0.0.0/8'], verifySeam: false }
+        gateway: {
+          enabled: true,
+          listenHost: '0.0.0.0',
+          listenPort: 0,
+          allowCidrs: ['127.0.0.0/8'],
+          verifySeam: false,
+        },
       })
 
       // The listener is published first and the session exchange settles just
@@ -266,13 +272,15 @@ test('gateway: starts on the requested interface, publishes its link first, and 
       const text = await waitForText(file, 'session minted')
       assert.ok(text !== undefined, 'the gateway section is written once its self-check finishes')
       assert.ok(text.includes('# LAN gateway'), 'the gateway section is labelled')
-      assert.match(text, /# gateway status: listening on 0\.0\.0\.0:\d+ -> http:\/\/127\.0\.0\.1:\d+; session minted/, 'the file reports the gateway self-check')
+      assert.match(
+        text,
+        /# gateway status: listening on 0\.0\.0\.0:\d+ -> http:\/\/127\.0\.0\.1:\d+; session minted/,
+        'the file reports the gateway self-check',
+      )
       assert.ok(text.includes('?token=fake-token'), 'the token links are kept alongside it')
       assert.equal(minted, 1, 'the gateway minted its own session over loopback')
 
-      const gatewayLines = text
-        .split('\n')
-        .filter((line) => /^http:\/\/[\d.]+:\d+\/$/.test(line))
+      const gatewayLines = text.split('\n').filter((line) => /^http:\/\/[\d.]+:\d+\/$/.test(line))
       assert.ok(gatewayLines.length > 0, 'at least one tokenless gateway link is published')
       const localGateway = gatewayLines.find((line) => line.startsWith('http://127.0.0.1:'))
       assert.ok(localGateway !== undefined, 'the loopback gateway link is published too')
@@ -287,7 +295,7 @@ test('gateway: starts on the requested interface, publishes its link first, and 
       assert.equal(
         registered[0].resolve().DSH_LAN_LINK,
         published[0] ?? localGateway,
-        'DSH_LAN_LINK prefers a device-reachable gateway link'
+        'DSH_LAN_LINK prefers a device-reachable gateway link',
       )
     } finally {
       ctx.dispose()
@@ -304,7 +312,7 @@ test('defaults the file to the running profile, never the shared harness home', 
     const ctx = fakeContext({
       webServer: { port: 19387 },
       connection: workingConnection,
-      profile: { name: 'web', dir: profileDir }
+      profile: { name: 'web', dir: profileDir },
     })
     try {
       apply(ctx, { writeFile: true, intervalMs: 20 })
@@ -325,7 +333,7 @@ test('a relative fileName resolves under the profile as well', async () => {
     const ctx = fakeContext({
       webServer: { port: 19387 },
       connection: workingConnection,
-      profile: { name: 'web', dir: profileDir }
+      profile: { name: 'web', dir: profileDir },
     })
     try {
       apply(ctx, { writeFile: true, fileName: 'custom-links.txt', intervalMs: 20 })
@@ -338,7 +346,7 @@ test('a relative fileName resolves under the profile as well', async () => {
   })
 })
 
-test('deletes its own file on shutdown, and leaves another process\'s alone', async () => {
+test("deletes its own file on shutdown, and leaves another process's alone", async () => {
   await withHarnessHome(async (home) => {
     const file = join(home, 'lan-link.txt')
     const ctx = fakeContext({ webServer: { port: 19387 }, connection: workingConnection })
@@ -355,12 +363,14 @@ test('deletes its own file on shutdown, and leaves another process\'s alone', as
 
   await withHarnessHome(async (home) => {
     const file = join(home, 'lan-link.txt')
-    await (await import('node:fs/promises')).writeFile(file, '# owner: profile web (pid 999999)\nhttp://127.0.0.1:1/?token=other\n')
+    await (
+      await import('node:fs/promises')
+    ).writeFile(file, '# owner: profile web (pid 999999)\nhttp://127.0.0.1:1/?token=other\n')
     const ctx = fakeContext({ webServer: { port: 0 } })
     apply(ctx, { writeFile: true, intervalMs: 20 })
     ctx.dispose()
     await new Promise((resolve) => setTimeout(resolve, 100))
-    assert.ok((await waitForFile(file, 100)) !== undefined, 'another process\'s file is not deleted')
+    assert.ok((await waitForFile(file, 100)) !== undefined, "another process's file is not deleted")
   })
 })
 
@@ -419,7 +429,7 @@ test('calls the connection accessor with its receiver', async () => {
       token: 'receiver-token',
       authenticatedUrl(base) {
         return `${base}/?token=${this.token}`
-      }
+      },
     }
     const ctx = fakeContext({ webServer: { port: 19387 }, connection })
     try {
@@ -438,7 +448,7 @@ test('writes nothing by default, while still publishing the shell entry point', 
     const ctx = fakeContext({
       webServer: { port: 19387 },
       connection: workingConnection,
-      shellEnv: { register: (entry) => registered.push(entry) }
+      shellEnv: { register: (entry) => registered.push(entry) },
     })
     try {
       apply(ctx, { intervalMs: 20 })

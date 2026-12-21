@@ -10,7 +10,8 @@
 export const zh: Record<string, string> = {
   nav: '局域网',
   title: '局域网接入',
-  description: '把本进程的登录入口发布到局域网，或直接在固定端口上替设备持有会话。改动写入 profile 配置，保存后插件行会重载。',
+  description:
+    '把本进程的登录入口发布到局域网，或直接在固定端口上替设备持有会话。改动写入 profile 配置，保存后插件行会重载。',
   statusTitle: '当前状态',
   statusIdle: '还没有取到状态。',
   upstream: '宿主端口',
@@ -69,7 +70,8 @@ export const zh: Record<string, string> = {
 export const en: Record<string, string> = {
   nav: 'LAN',
   title: 'LAN access',
-  description: 'Publish this process\'s signed-in entry to the local network, or serve devices directly on a fixed port. Changes are written to the profile configuration; the plugin row reloads after a save.',
+  description:
+    "Publish this process's signed-in entry to the local network, or serve devices directly on a fixed port. Changes are written to the profile configuration; the plugin row reloads after a save.",
   statusTitle: 'Current status',
   statusIdle: 'No status yet.',
   upstream: 'Harness port',
@@ -82,7 +84,8 @@ export const en: Record<string, string> = {
   fileLabel: 'Link file',
   fileOff: 'file writing off',
   writeFile: 'Write the link file',
-  writeFileHint: 'Off by default: these links can be copied from this page. On writes lan-link.txt under the profile directory for scripts to read.',
+  writeFileHint:
+    'Off by default: these links can be copied from this page. On writes lan-link.txt under the profile directory for scripts to read.',
   showTokens: 'Show tokens',
   hideTokens: 'Hide tokens',
   tokenHiddenHint: 'Tokens are masked; press Show tokens to read them. Copy still copies the complete link.',
@@ -110,14 +113,14 @@ export const en: Record<string, string> = {
   discard: 'Discard',
   dirty: 'Unsaved changes',
   clean: 'Running values match the form',
-  readOnlyNoEntry: 'This profile cannot locate the plugin row; edit the profile\'s cordis.patch.yml instead.',
+  readOnlyNoEntry: "This profile cannot locate the plugin row; edit the profile's cordis.patch.yml instead.",
   readOnlyNoEditor: 'This deployment cannot write configuration (no config editor).',
   loadFailed: 'Could not read the status',
   saveFailed: 'Could not save',
   retry: 'Retry',
   saveError: 'The configuration write was rejected',
   notes: 'Checks',
-  security: 'Anyone who can reach this port is this machine\'s user: bind only a network you own.',
+  security: "Anyone who can reach this port is this machine's user: bind only a network you own.",
   invalidPort: 'Enter a whole number from 0 to 65535.',
   invalidHost: 'Enter an interface address or a host name.',
   invalidCidr: 'Not a valid IPv4 range: {value}',

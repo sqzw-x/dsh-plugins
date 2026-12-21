@@ -8,14 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { FakePromptProjections } from 'dsh-plugin-toolkit/test'
 
-import {
-  PromptStore,
-  SectionRegistrar,
-  apply,
-  buildPreview,
-  emptyState,
-  planRegistrations,
-} from '../lib/index.js'
+import { PromptStore, SectionRegistrar, apply, buildPreview, emptyState, planRegistrations } from '../lib/index.js'
 
 /** Let a cordis plugin's init settle (plugin mounting is synchronous, effects are not). */
 function tick() {
@@ -101,7 +94,9 @@ test('a head section lands after the persona and before the tail', async (t) => 
   const { assembly } = await assemble()
   const names = assembly.sections.map((entry) => entry.name)
   assert.ok(names.indexOf('deployment:persona-prefix') < names.indexOf('user:system-prompt-insertion:s-aaaaaa'))
-  assert.ok(names.indexOf('user:system-prompt-insertion:s-aaaaaa') < names.indexOf('user:system-prompt-insertion:s-bbbbbb'))
+  assert.ok(
+    names.indexOf('user:system-prompt-insertion:s-aaaaaa') < names.indexOf('user:system-prompt-insertion:s-bbbbbb'),
+  )
 })
 
 test('disabled and empty sections are not registered', async (t) => {
@@ -112,7 +107,10 @@ test('disabled and empty sections are not registered', async (t) => {
   ])
   const { assembly, rendered } = await assemble()
   const names = assembly.sections.map((entry) => entry.name)
-  assert.deepEqual(names.filter((name) => name.startsWith('user:system-prompt-insertion:')), ['user:system-prompt-insertion:s-aaaaaa'])
+  assert.deepEqual(
+    names.filter((name) => name.startsWith('user:system-prompt-insertion:')),
+    ['user:system-prompt-insertion:s-aaaaaa'],
+  )
   assert.ok(!rendered.includes('HIDDEN'))
 })
 
@@ -201,11 +199,15 @@ test('a scope-less preview substitutes per-agent variables instead of failing', 
   const dir = mkdtempSync(join(tmpdir(), 'system-prompt-insertion-scope-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const file = join(dir, 'state.json')
-  writeFileSync(file, JSON.stringify({
-    version: 1,
-    enabled: true,
-    sections: [section({ text: 'USER-TAIL-TEXT' })],
-  }), 'utf8')
+  writeFileSync(
+    file,
+    JSON.stringify({
+      version: 1,
+      enabled: true,
+      sections: [section({ text: 'USER-TAIL-TEXT' })],
+    }),
+    'utf8',
+  )
 
   const ctx = new Context()
   // The deployment persona references {{model}}, which only the agent loop
@@ -229,14 +231,13 @@ test('planRegistrations keeps disabled slots stable', () => {
     {
       version: 1,
       enabled: true,
-      sections: [
-        section({ id: 's-aaaaaa' }),
-        section({ id: 's-bbbbbb', enabled: false }),
-        section({ id: 's-cccccc' }),
-      ],
+      sections: [section({ id: 's-aaaaaa' }), section({ id: 's-bbbbbb', enabled: false }), section({ id: 's-cccccc' })],
     },
     { tailBase: 10200 },
     'user:system-prompt-insertion:',
   )
-  assert.deepEqual(plan.map((entry) => entry.order), [10500, 10520])
+  assert.deepEqual(
+    plan.map((entry) => entry.order),
+    [10500, 10520],
+  )
 })

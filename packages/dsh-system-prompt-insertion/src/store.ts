@@ -188,12 +188,11 @@ export class PromptStore {
     } catch (error) {
       this.stamp = stamp
       this.source = 'unreadable'
-      this.error = error instanceof StateValidationError
-        ? error.message
-        : error instanceof Error
-          ? error.message
-          : String(error)
-      this.logger.warn(`system-prompt-insertion: cannot read ${displayPath(this.path)} (${this.error}); keeping the previous state`)
+      this.error =
+        error instanceof StateValidationError ? error.message : error instanceof Error ? error.message : String(error)
+      this.logger.warn(
+        `system-prompt-insertion: cannot read ${displayPath(this.path)} (${this.error}); keeping the previous state`,
+      )
     }
   }
 }

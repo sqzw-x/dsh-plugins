@@ -68,25 +68,25 @@ import { scopedCompactionFor, untraced } from './preset.ts'
  * @returns the adopted backend, or `undefined` when this plugin cannot take it over.
  */
 export function adoptNotesBackend(
-	service: CompactionEngine | undefined,
-	config: NotesCompactionEngineConfig,
+  service: CompactionEngine | undefined,
+  config: NotesCompactionEngineConfig,
 ): NotesCompactionEngine | undefined {
-	if (service === undefined) return undefined
-	service = untraced(service) as CompactionEngine
-	if (service instanceof NotesCompactionEngine) return service
-	/* Only the class whose summarizer is the documented sole hook can be taken
-	 * over: `summarize` is a fact about `BasicCompactionEngine`, not about the
-	 * service interface. See the module docblock. */
-	if (!(service instanceof BasicCompactionEngine)) return undefined
-	const engine = service as NotesCompactionEngine
-	Object.setPrototypeOf(engine, NotesCompactionEngine.prototype)
-	engine.attachNotes(config)
-	/* `ctx` is a protected `Service` member; the log line goes through the
-	 * instance's own context so it lands in the preset row's fiber logger. */
-	;(engine as unknown as { ctx: Context }).ctx.logger.info(
-		'notes-context: took over the preset-scoped compaction backend; rollovers in this session use the notebook',
-	)
-	return engine
+  if (service === undefined) return undefined
+  service = untraced(service) as CompactionEngine
+  if (service instanceof NotesCompactionEngine) return service
+  /* Only the class whose summarizer is the documented sole hook can be taken
+   * over: `summarize` is a fact about `BasicCompactionEngine`, not about the
+   * service interface. See the module docblock. */
+  if (!(service instanceof BasicCompactionEngine)) return undefined
+  const engine = service as NotesCompactionEngine
+  Object.setPrototypeOf(engine, NotesCompactionEngine.prototype)
+  engine.attachNotes(config)
+  /* `ctx` is a protected `Service` member; the log line goes through the
+   * instance's own context so it lands in the preset row's fiber logger. */
+  ;(engine as unknown as { ctx: Context }).ctx.logger.info(
+    'notes-context: took over the preset-scoped compaction backend; rollovers in this session use the notebook',
+  )
+  return engine
 }
 
 /**
@@ -104,12 +104,12 @@ export function adoptNotesBackend(
  * @returns the effective backend, or `undefined` when the Agent has none.
  */
 export function effectiveNotesBackend(
-	ctx: Context,
-	agent: object | undefined,
-	config: NotesCompactionEngineConfig,
+  ctx: Context,
+  agent: object | undefined,
+  config: NotesCompactionEngineConfig,
 ): CompactionEngine | undefined {
-	const scoped = scopedCompactionFor(ctx, agent)
-	if (scoped !== undefined) return adoptNotesBackend(scoped, config) ?? scoped
-	const profile = (ctx as Context & { get: (name: string) => unknown }).get('compaction')
-	return untraced(profile) as CompactionEngine | undefined
+  const scoped = scopedCompactionFor(ctx, agent)
+  if (scoped !== undefined) return adoptNotesBackend(scoped, config) ?? scoped
+  const profile = (ctx as Context & { get: (name: string) => unknown }).get('compaction')
+  return untraced(profile) as CompactionEngine | undefined
 }

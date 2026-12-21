@@ -155,7 +155,7 @@ const HOP_BY_HOP = new Set([
   'te',
   'trailer',
   'transfer-encoding',
-  'upgrade'
+  'upgrade',
 ])
 
 /**
@@ -205,7 +205,13 @@ export function parseCidrEntry(entry: unknown): CidrRange | undefined {
   const bits = bitsText === undefined ? 32 : Number(bitsText)
   if (!Number.isInteger(bits) || bits < 0 || bits > 32) return undefined
   const value = parts.reduce((acc, part) => acc * 256 + part, 0)
-  return { family: 4, loopback: parts[0] === 127, bits, value, mask: bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0 }
+  return {
+    family: 4,
+    loopback: parts[0] === 127,
+    bits,
+    value,
+    mask: bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0,
+  }
 }
 
 /**
@@ -253,7 +259,7 @@ export function isAddressAllowed(address: unknown, ranges: CidrRange[], allowLoo
       range.family === 4 &&
       range.value !== undefined &&
       range.mask !== undefined &&
-      ((value & range.mask) >>> 0) === ((range.value & range.mask) >>> 0)
+      (value & range.mask) >>> 0 === (range.value & range.mask) >>> 0,
   )
 }
 
@@ -280,7 +286,11 @@ export function checkBasicAuth(header: unknown, username: string, password: stri
 
 /** Decompress one response body when the rewrite has to see plain text. */
 function decompressBody(buffer: Buffer, encoding: unknown): { body: Buffer; encoding: string } | undefined {
-  const first = String(encoding ?? '').split(',')[0]?.trim().toLowerCase() ?? ''
+  const first =
+    String(encoding ?? '')
+      .split(',')[0]
+      ?.trim()
+      .toLowerCase() ?? ''
   try {
     if (first === '' || first === 'identity') return { body: buffer, encoding: '' }
     if (first === 'gzip') return { body: zlib.gunzipSync(buffer), encoding: 'gzip' }
@@ -315,7 +325,10 @@ function wantsDocument(request: IncomingMessage): boolean {
  * @param options - `dropLength` drops `content-length` (a rewritten body changes length).
  * @returns headers safe to write downstream.
  */
-function responseHeaders(upstreamHeaders: IncomingHttpHeaders, { dropLength }: { dropLength: boolean }): OutgoingHttpHeaders {
+function responseHeaders(
+  upstreamHeaders: IncomingHttpHeaders,
+  { dropLength }: { dropLength: boolean },
+): OutgoingHttpHeaders {
   const headers: OutgoingHttpHeaders = {}
   for (const [key, value] of Object.entries(upstreamHeaders)) {
     const name = key.toLowerCase()
@@ -324,7 +337,7 @@ function responseHeaders(upstreamHeaders: IncomingHttpHeaders, { dropLength }: {
     // to a LAN browser would only create a stale credential on the device.
     if (name === 'set-cookie') {
       const kept = (Array.isArray(value) ? value : value === undefined ? [] : [value]).filter(
-        (cookie) => !String(cookie).toLowerCase().startsWith(HARNESS_COOKIE_PREFIX)
+        (cookie) => !String(cookie).toLowerCase().startsWith(HARNESS_COOKIE_PREFIX),
       )
       if (kept.length > 0) headers['set-cookie'] = kept
       continue
@@ -353,7 +366,7 @@ export function startLanGateway(options: LanGatewayOptions): LanGatewayHandle {
     username = '',
     password = '',
     injectHostClaim = true,
-    log = () => {}
+    log = () => {},
   } = options
 
   if (!Number.isSafeInteger(upstreamPort) || upstreamPort <= 0) {
@@ -361,7 +374,8 @@ export function startLanGateway(options: LanGatewayOptions): LanGatewayHandle {
   }
 
   const { ranges, rejected } = parseCidrs(allowCidrs)
-  for (const entry of rejected) log('warn', `lan-link gateway: ignoring unusable allow-list entry ${JSON.stringify(entry)}`)
+  for (const entry of rejected)
+    log('warn', `lan-link gateway: ignoring unusable allow-list entry ${JSON.stringify(entry)}`)
   const basicEnabled = username !== '' && password !== ''
   const upstreamAuthority = `${upstreamHost}:${String(upstreamPort)}`
   const upstreamOrigin = `http://${upstreamAuthority}`
@@ -387,7 +401,10 @@ export function startLanGateway(options: LanGatewayOptions): LanGatewayHandle {
   }
 
   /** One upstream request, with the host identity applied. */
-  const forward = (request: IncomingMessage, { identity, cookieValue }: { identity: boolean; cookieValue: string }): Promise<IncomingMessage> =>
+  const forward = (
+    request: IncomingMessage,
+    { identity, cookieValue }: { identity: boolean; cookieValue: string },
+  ): Promise<IncomingMessage> =>
     new Promise((resolve, reject) => {
       const headers: OutgoingHttpHeaders = {}
       for (const [key, value] of Object.entries(request.headers)) {
@@ -401,7 +418,7 @@ export function startLanGateway(options: LanGatewayOptions): LanGatewayHandle {
       if (identity) headers['accept-encoding'] = 'identity'
       const upstream = http.request(
         { host: upstreamHost, port: upstreamPort, method: request.method, path: request.url, headers },
-        resolve
+        resolve,
       )
       upstream.on('error', reject)
       request.pipe(upstream)
@@ -409,7 +426,10 @@ export function startLanGateway(options: LanGatewayOptions): LanGatewayHandle {
 
   /** Stream one upstream response to the client untouched. */
   const pipeThrough = (upstreamResponse: IncomingMessage, response: ServerResponse): void => {
-    response.writeHead(upstreamResponse.statusCode ?? 502, responseHeaders(upstreamResponse.headers, { dropLength: false }))
+    response.writeHead(
+      upstreamResponse.statusCode ?? 502,
+      responseHeaders(upstreamResponse.headers, { dropLength: false }),
+    )
     upstreamResponse.pipe(response)
   }
 
@@ -454,7 +474,7 @@ export function startLanGateway(options: LanGatewayOptions): LanGatewayHandle {
       response.writeHead(401, {
         'content-type': 'text/plain; charset=utf-8',
         'cache-control': 'no-store',
-        'www-authenticate': 'Basic realm="dsh-lan-link"'
+        'www-authenticate': 'Basic realm="dsh-lan-link"',
       })
       response.end('401 Unauthorized\n')
       return false
@@ -498,8 +518,10 @@ export function startLanGateway(options: LanGatewayOptions): LanGatewayHandle {
 
   server.on('upgrade', (request, socket, head) => {
     const client = socket as Socket
-    if (!isAddressAllowed(request.socket.remoteAddress, ranges, allowLoopback) ||
-        (basicEnabled && !checkBasicAuth(request.headers.authorization, username, password))) {
+    if (
+      !isAddressAllowed(request.socket.remoteAddress, ranges, allowLoopback) ||
+      (basicEnabled && !checkBasicAuth(request.headers.authorization, username, password))
+    ) {
       client.end('HTTP/1.1 403 Forbidden\r\nconnection: close\r\n\r\n')
       return
     }
@@ -563,20 +585,26 @@ export function startLanGateway(options: LanGatewayOptions): LanGatewayHandle {
     try {
       const document = await fetch(`http://${upstreamAuthority}/`, {
         headers: { cookie, accept: 'text/html', 'accept-encoding': 'identity' },
-        redirect: 'manual'
+        redirect: 'manual',
       })
       const html = await document.text()
       const match = /(plugins\/\?\?[^"']*dsh-client-connection\/client\.js[^"']*)/.exec(html)
-      if (match === null) return { ok: false, reason: 'the connection client bundle is not referenced by the served index' }
+      if (match === null)
+        return { ok: false, reason: 'the connection client bundle is not referenced by the served index' }
       const bundleUrl = match[1]
-      if (bundleUrl === undefined) return { ok: false, reason: 'the connection client bundle is not referenced by the served index' }
+      if (bundleUrl === undefined)
+        return { ok: false, reason: 'the connection client bundle is not referenced by the served index' }
       const bundle = await fetch(`http://${upstreamAuthority}/${bundleUrl.replaceAll('&amp;', '&')}`, {
-        headers: { cookie, 'accept-encoding': 'identity' }
+        headers: { cookie, 'accept-encoding': 'identity' },
       })
       const code = await bundle.text()
       return code.includes('ownsHost')
         ? { ok: true, reason: 'the served connection bundle reads the host-claim flag' }
-        : { ok: false, reason: 'the served connection bundle no longer reads the host-claim flag; the page will degrade to remote-visitor mode' }
+        : {
+            ok: false,
+            reason:
+              'the served connection bundle no longer reads the host-claim flag; the page will degrade to remote-visitor mode',
+          }
     } catch (error) {
       return { ok: false, reason: `host-claim probe failed: ${String(error)}` }
     }
@@ -609,6 +637,6 @@ export function startLanGateway(options: LanGatewayOptions): LanGatewayHandle {
     /** Human-readable URLs for the given addresses, in input order. */
     describeUrls(boundPort: number, addresses: string[]): string[] {
       return addresses.map((address) => `http://${address}:${String(boundPort)}/`)
-    }
+    },
   }
 }

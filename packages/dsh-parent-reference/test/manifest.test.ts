@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { assertHostBundle } from 'dsh-plugin-toolkit/test'
 
 const root = new URL('../', import.meta.url)
-const read = path => readFileSync(fileURLToPath(new URL(path, root)), 'utf8')
+const read = (path) => readFileSync(fileURLToPath(new URL(path, root)), 'utf8')
 const pkg = JSON.parse(read('package.json'))
 
 test('包的运行元数据完整且与当前 DSH 基线兼容', () => {

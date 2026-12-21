@@ -24,7 +24,7 @@ import {
   injectHeadScripts,
   isAddressAllowed,
   parseCidrs,
-  startLanGateway
+  startLanGateway,
 } from '../lib/gateway.js'
 
 /** Fixture that resets a live tunnel; it has to run out of process (see below). */
@@ -49,7 +49,7 @@ async function startUpstream(handler, onUpgrade) {
       origin: req.headers.origin,
       cookie: req.headers.cookie,
       acceptEncoding: req.headers['accept-encoding'],
-      upgrade: req.headers.upgrade
+      upgrade: req.headers.upgrade,
     }
     seen.requests.push(record)
     handler(req, res, record)
@@ -65,12 +65,13 @@ async function startUpstream(handler, onUpgrade) {
     port,
     origin: `http://127.0.0.1:${String(port)}`,
     seen,
-    close: () => new Promise((resolve) => {
-      for (const socket of sockets) socket.destroy()
-      sockets.clear()
-      server.closeAllConnections?.()
-      server.close(() => resolve())
-    })
+    close: () =>
+      new Promise((resolve) => {
+        for (const socket of sockets) socket.destroy()
+        sockets.clear()
+        server.closeAllConnections?.()
+        server.close(() => resolve())
+      }),
   }
 }
 
@@ -83,7 +84,7 @@ async function startGateway(upstream, options = {}) {
     upstreamPort: upstream.port,
     credentialUrl: () => `${upstream.origin}/mint`,
     log: () => {},
-    ...options
+    ...options,
   })
   const { port } = await gateway.ready
   return { gateway, base: `http://127.0.0.1:${String(port)}` }
@@ -99,14 +100,13 @@ async function startGateway(upstream, options = {}) {
  */
 function rawGet(origin, path, headers = {}) {
   return new Promise((resolve, reject) => {
-    const request = http.request(
-      { host: origin.hostname, port: origin.port, path, headers },
-      (response) => {
-        const chunks = []
-        response.on('data', (chunk) => chunks.push(chunk))
-        response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) }))
-      }
-    )
+    const request = http.request({ host: origin.hostname, port: origin.port, path, headers }, (response) => {
+      const chunks = []
+      response.on('data', (chunk) => chunks.push(chunk))
+      response.on('end', () =>
+        resolve({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) }),
+      )
+    })
     request.on('error', reject)
     request.end()
   })
@@ -115,13 +115,16 @@ function rawGet(origin, path, headers = {}) {
 test('injects head scripts after <head>, before a headless document, and only once', () => {
   assert.equal(
     injectHeadScripts('<html><head><title>t</title></head><body></body></html>', ['<script>a</script>']),
-    '<html><head><script>a</script><title>t</title></head><body></body></html>'
+    '<html><head><script>a</script><title>t</title></head><body></body></html>',
   )
   assert.match(
     injectHeadScripts('<html><head lang="zh">x</head></html>', ['<script>a</script>']),
-    /^<html><head lang="zh"><script>a<\/script>x/
+    /^<html><head lang="zh"><script>a<\/script>x/,
   )
-  assert.equal(injectHeadScripts('<body>no head</body>', ['<script>a</script>']), '<script>a</script><body>no head</body>')
+  assert.equal(
+    injectHeadScripts('<body>no head</body>', ['<script>a</script>']),
+    '<script>a</script><body>no head</body>',
+  )
   const once = injectHeadScripts('<head></head>', ['<script>a</script>'])
   assert.equal(injectHeadScripts(once, ['<script>a</script>']), once, 'already-injected document is left alone')
   assert.equal(injectHeadScripts('<head></head>', []), '<head></head>')
@@ -129,7 +132,15 @@ test('injects head scripts after <head>, before a headless document, and only on
 })
 
 test('parses an allow list and admits exactly the addresses in it', () => {
-  const { ranges, rejected } = parseCidrs(['192.168.0.0/24', '10.1.2.3', '::1', '', 'nonsense', '10.0.0.0/33', '999.0.0.1'])
+  const { ranges, rejected } = parseCidrs([
+    '192.168.0.0/24',
+    '10.1.2.3',
+    '::1',
+    '',
+    'nonsense',
+    '10.0.0.0/33',
+    '999.0.0.1',
+  ])
   assert.deepEqual(rejected, ['', 'nonsense', '10.0.0.0/33', '999.0.0.1'], 'unusable entries are reported, not fatal')
 
   assert.equal(isAddressAllowed('192.168.0.2', ranges), true)
@@ -144,7 +155,11 @@ test('parses an allow list and admits exactly the addresses in it', () => {
   assert.equal(isAddressAllowed('127.0.0.1', [], true), true)
   assert.equal(isAddressAllowed('::1', [], true), true)
   assert.equal(isAddressAllowed('127.0.0.1', ranges, false), false, 'loopback can be excluded')
-  assert.equal(isAddressAllowed('127.9.9.9', [parseCidrs(['127.0.0.0/8']).ranges[0]], false), false, 'loopback is decided by the flag, not by a range')
+  assert.equal(
+    isAddressAllowed('127.9.9.9', [parseCidrs(['127.0.0.0/8']).ranges[0]], false),
+    false,
+    'loopback is decided by the flag, not by a range',
+  )
 
   const everything = parseCidrs(['0.0.0.0/0']).ranges
   assert.equal(isAddressAllowed('8.8.8.8', everything), true)
@@ -196,7 +211,11 @@ test('non-document responses stream through byte-identical, still compressed', a
   const payload = Buffer.from('export const marker = 1\n'.repeat(500))
   const compressed = zlib.gzipSync(payload)
   const upstream = await startUpstream((req, res) => {
-    res.writeHead(200, { 'content-type': 'application/javascript', 'content-encoding': 'gzip', 'content-length': String(compressed.length) })
+    res.writeHead(200, {
+      'content-type': 'application/javascript',
+      'content-encoding': 'gzip',
+      'content-length': String(compressed.length),
+    })
     res.end(compressed)
   })
   const { gateway, base } = await startGateway(upstream)
@@ -204,7 +223,11 @@ test('non-document responses stream through byte-identical, still compressed', a
     const raw = await rawGet(new URL(base), '/bundle.js', { accept: '*/*', 'accept-encoding': 'gzip, br' })
     assert.deepEqual(raw.body, compressed, 'the gateway never re-encodes asset bodies')
     assert.equal(raw.headers['content-encoding'], 'gzip')
-    assert.equal(raw.headers['content-length'], String(compressed.length), 'length is preserved when nothing is rewritten')
+    assert.equal(
+      raw.headers['content-length'],
+      String(compressed.length),
+      'length is preserved when nothing is rewritten',
+    )
 
     const seen = upstream.seen.requests.at(-1)
     assert.equal(seen.acceptEncoding, 'gzip, br', 'asset requests keep the client encoding preferences')
@@ -219,7 +242,11 @@ test('an HTML body that arrives compressed is rewritten and served as plain text
   const html = '<html><head></head><body>gz</body></html>'
   const compressed = zlib.gzipSync(Buffer.from(html))
   const upstream = await startUpstream((req, res) => {
-    res.writeHead(200, { 'content-type': 'text/html', 'content-encoding': 'gzip', 'content-length': String(compressed.length) })
+    res.writeHead(200, {
+      'content-type': 'text/html',
+      'content-encoding': 'gzip',
+      'content-length': String(compressed.length),
+    })
     res.end(compressed)
   })
   const { gateway, base } = await startGateway(upstream)
@@ -259,7 +286,11 @@ test('a rejected session is re-minted once and the request retried', async () =>
     const response = await fetch(`${base}/`, { headers: { accept: 'text/html' } })
     assert.equal(response.status, 200, 'the retried request succeeds')
     assert.equal(minted, 1, 'the session was minted exactly once')
-    assert.equal(upstream.seen.requests.filter((entry) => entry.url === '/').length, 2, 'the document request was retried once')
+    assert.equal(
+      upstream.seen.requests.filter((entry) => entry.url === '/').length,
+      2,
+      'the document request was retried once',
+    )
   } finally {
     await gateway.close()
     await upstream.close()
@@ -293,10 +324,14 @@ test('an optional Basic gate challenges HTTP and WebSocket alike', async () => {
     assert.equal(anonymous.status, 401)
     assert.match(anonymous.headers.get('www-authenticate') ?? '', /^Basic /)
 
-    const wrong = await fetch(`${base}/`, { headers: { accept: 'text/html', authorization: `Basic ${Buffer.from('admin:nope').toString('base64')}` } })
+    const wrong = await fetch(`${base}/`, {
+      headers: { accept: 'text/html', authorization: `Basic ${Buffer.from('admin:nope').toString('base64')}` },
+    })
     assert.equal(wrong.status, 401)
 
-    const allowed = await fetch(`${base}/`, { headers: { accept: 'text/html', authorization: `Basic ${Buffer.from('admin:s3cret').toString('base64')}` } })
+    const allowed = await fetch(`${base}/`, {
+      headers: { accept: 'text/html', authorization: `Basic ${Buffer.from('admin:s3cret').toString('base64')}` },
+    })
     assert.equal(allowed.status, 200)
   } finally {
     await gateway.close()
@@ -321,11 +356,13 @@ test('WebSocket upgrades tunnel with the handshake and the host identity intact'
         host: req.headers.host,
         origin: req.headers.origin,
         cookie: req.headers.cookie,
-        upgrade: req.headers.upgrade
+        upgrade: req.headers.upgrade,
       })
-      socket.write('HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: test\r\n\r\n')
+      socket.write(
+        'HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: Upgrade\r\nsec-websocket-accept: test\r\n\r\n',
+      )
       socket.write('hello-from-upstream')
-    }
+    },
   )
   const { gateway, base } = await startGateway(upstream)
   const gatewayPort = Number(new URL(base).port)
@@ -351,8 +388,8 @@ test('WebSocket upgrades tunnel with the handshake and the host identity intact'
             'Sec-WebSocket-Version: 13',
             `Origin: http://127.0.0.1:${String(gatewayPort)}`,
             '',
-            ''
-          ].join('\r\n')
+            '',
+          ].join('\r\n'),
         )
       })
       setTimeout(() => reject(new Error('no upgrade response')), 3000).unref()
@@ -401,7 +438,9 @@ test('the host-claim probe reports whether the served bundle still reads the fla
   const upstream = await startUpstream((req, res) => {
     if (req.url === '/') {
       res.writeHead(200, { 'content-type': 'text/html' })
-      res.end('<html><head></head><body><script src="plugins/??@deepseek-ai/dsh-client-connection/client.js&amp;rev=abc"></script></body></html>')
+      res.end(
+        '<html><head></head><body><script src="plugins/??@deepseek-ai/dsh-client-connection/client.js&amp;rev=abc"></script></body></html>',
+      )
       return
     }
     if (req.url.startsWith('/plugins/??')) {
@@ -426,7 +465,9 @@ test('the host-claim probe reports whether the served bundle still reads the fla
   const stale = await startUpstream((req, res) => {
     if (req.url === '/') {
       res.writeHead(200, { 'content-type': 'text/html' })
-      res.end('<html><head></head><body><script src="plugins/??@deepseek-ai/dsh-client-connection/client.js"></script></body></html>')
+      res.end(
+        '<html><head></head><body><script src="plugins/??@deepseek-ai/dsh-client-connection/client.js"></script></body></html>',
+      )
       return
     }
     res.writeHead(200, { 'content-type': 'application/javascript' })
@@ -452,7 +493,7 @@ test('describeUrls lists one gateway URL per address', async () => {
   try {
     assert.deepEqual(gateway.describeUrls(3081, ['127.0.0.1', '192.168.0.2']), [
       'http://127.0.0.1:3081/',
-      'http://192.168.0.2:3081/'
+      'http://192.168.0.2:3081/',
     ])
   } finally {
     await gateway.close()

@@ -10,12 +10,7 @@ import { join, resolve } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { activeAtToken, formatFileMention } from '@deepseek-ai/dsh-file-reference/grammar'
 import * as plugin from '../lib/index.js'
-import {
-  looksLikeParentQuery,
-  readParentListing,
-  resolveParentQuery,
-  type ParentSearchOptions,
-} from '../lib/index.js'
+import { looksLikeParentQuery, readParentListing, resolveParentQuery, type ParentSearchOptions } from '../lib/index.js'
 
 let base
 let grand
@@ -113,34 +108,37 @@ test('resolveParentQuery leaves inside-root, absolute and non-parent queries to 
 })
 
 test('a bare @.. lists parent entries with directories first and hidden entries omitted', async () => {
-  assert.deepEqual((await listed('..')).map(item => [item.path, item.kind]), [
-    ['../sibling', 'directory'],
-    ['../workspace', 'directory'],
-    ['../notes.md', 'file'],
-  ])
+  assert.deepEqual(
+    (await listed('..')).map((item) => [item.path, item.kind]),
+    [
+      ['../sibling', 'directory'],
+      ['../workspace', 'directory'],
+      ['../notes.md', 'file'],
+    ],
+  )
 })
 
 test('parent listings can filter by name and show dotfile matches when asked', async () => {
-  const sibling = (await listed('../si')).map(item => item.path)
+  const sibling = (await listed('../si')).map((item) => item.path)
   assert.deepEqual(sibling, ['../sibling'], 'symlink directories are not offered')
 
-  const hidden = (await listed('../.hidden')).map(item => item.path)
+  const hidden = (await listed('../.hidden')).map((item) => item.path)
   assert.ok(hidden.includes('../.hidden-file'))
   assert.ok(hidden.includes('../.hidden-dir'))
   assert.equal(hidden.includes('../notes.md'), false)
 })
 
 test('grandparent and trailing-slash queries list the right directory', async () => {
-  const grandparent = (await listed('../../')).map(item => item.path)
+  const grandparent = (await listed('../../')).map((item) => item.path)
   assert.ok(grandparent.includes('../../family'))
   assert.deepEqual(await listed('../..'), await listed('../../'))
 
-  const sibling = (await listed('../sibling/')).map(item => item.path)
+  const sibling = (await listed('../sibling/')).map((item) => item.path)
   assert.deepEqual(sibling, ['../sibling/nested.ts'])
 })
 
 test('excluded directory names are neither offered nor entered', async () => {
-  const paths = (await listed('..')).map(item => item.path)
+  const paths = (await listed('..')).map((item) => item.path)
   assert.equal(paths.includes('../node_modules'), false)
   assert.equal(paths.includes('../dist'), false)
   assert.deepEqual(await listed('../node_modules/'), [])
@@ -149,7 +147,10 @@ test('excluded directory names are neither offered nor entered', async () => {
 
 test('the result limit is honored', async () => {
   const one = await listed('..', { ...options, maxResults: 1 })
-  assert.deepEqual(one.map(item => item.path), ['../sibling'])
+  assert.deepEqual(
+    one.map((item) => item.path),
+    ['../sibling'],
+  )
 })
 
 test('symlink directories are not followed even when named in the query', async () => {
@@ -162,10 +163,7 @@ test('an aborted lookup stops with the caller reason', async () => {
   controller.abort(new Error('stop looking'))
   const listing = resolveParentQuery(workspace, '..')
   assert.ok(listing)
-  await assert.rejects(
-    readParentListing(workspace, listing, options, controller.signal),
-    /stop looking/,
-  )
+  await assert.rejects(readParentListing(workspace, listing, options, controller.signal), /stop looking/)
 })
 
 class FakeAgents extends Service {
@@ -197,21 +195,23 @@ test('the plugin mounts as the ctx.fileReferences provider and delegates ordinar
   const ctx = new Context()
   new FakeAgents(ctx)
   new FakeWorkingDirectory(ctx, workspace)
-  const fiber = await ctx.plugin({
-    name: plugin.name,
-    inject: plugin.inject,
-    Config: plugin.Config,
-    apply: plugin.apply,
-  }, { maxResults: 50, excludedDirectories: options.excludedDirectories })
+  const fiber = await ctx.plugin(
+    {
+      name: plugin.name,
+      inject: plugin.inject,
+      Config: plugin.Config,
+      apply: plugin.apply,
+    },
+    { maxResults: 50, excludedDirectories: options.excludedDirectories },
+  )
 
   const agent = { id: 'agent-test' }
   const signal = AbortSignal.timeout(5_000)
   const parent = await ctx.fileReferences.list(agent, '..', signal)
-  assert.ok(parent.some(item => item.path === '../sibling' && item.kind === 'directory'))
-  assert.deepEqual(
-    await ctx.fileReferences.list(agent, '../sibling/', signal),
-    [{ path: '../sibling/nested.ts', kind: 'file' }],
-  )
+  assert.ok(parent.some((item) => item.path === '../sibling' && item.kind === 'directory'))
+  assert.deepEqual(await ctx.fileReferences.list(agent, '../sibling/', signal), [
+    { path: '../sibling/nested.ts', kind: 'file' },
+  ])
 
   const inside = await ctx.fileReferences.list(agent, 'src/', signal)
   assert.deepEqual(inside, [{ path: 'src/index.ts', kind: 'file' }])

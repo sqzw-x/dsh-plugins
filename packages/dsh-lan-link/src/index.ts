@@ -60,7 +60,15 @@
  */
 import { chmod, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { DEFAULT_GATEWAY_PORT, GATEWAY_RETRY_MS, Config, lanCandidates, readConfig, readGatewaySettings, type SettingsPatch } from './config.js'
+import {
+  DEFAULT_GATEWAY_PORT,
+  GATEWAY_RETRY_MS,
+  Config,
+  lanCandidates,
+  readConfig,
+  readGatewaySettings,
+  type SettingsPatch,
+} from './config.js'
 import { CredentialResolver } from './credential.js'
 import { registerRoutes } from './routes.js'
 import { displayPath, profileFacts, type GatewayStatus, type LanLinkSnapshot, type LinkSet } from './state.js'
@@ -83,12 +91,12 @@ export { CONFIG_PATH, ROUTE_PREFIX, STATE_PATH } from './routes.js'
 /** Explanatory header, written verbatim at the top of every revision. */
 const HEADER = [
   '# dsh-lan-link — authenticated LAN access for this harness process.',
-  '# Gateway links need no token: the gateway holds this process\'s browser',
+  "# Gateway links need no token: the gateway holds this process's browser",
   '# session and presents it for the device. Token links sign one device in for',
   '# 30 days and only work where the harness listener itself is reachable.',
   '# Either kind grants the same access as a shell on this machine, and the host',
   '# cannot revoke a single device. Delete this file when it is not needed.',
-  ''
+  '',
 ].join('\n')
 
 /** The live status the settings page reads. */
@@ -194,10 +202,10 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
         name: 'lan-link',
         variables: {
           DSH_LAN_LINK: {
-            description: 'Authenticated LAN access for this harness process; open it on a device to sign in.'
-          }
+            description: 'Authenticated LAN access for this harness process; open it on a device to sign in.',
+          },
         },
-        resolve: () => ({ DSH_LAN_LINK: lastLanUrl })
+        resolve: () => ({ DSH_LAN_LINK: lastLanUrl }),
       })
       shellRegistered = true
     } catch (error) {
@@ -213,9 +221,10 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
    */
   const gatewayUrls = (boundPort: number): string[] => {
     if (gatewayConfig === undefined) return []
-    const addresses = gatewayConfig.listenHost === '0.0.0.0' || gatewayConfig.listenHost === '::'
-      ? ['127.0.0.1', ...lanCandidates().map(({ address }) => address)]
-      : [gatewayConfig.listenHost]
+    const addresses =
+      gatewayConfig.listenHost === '0.0.0.0' || gatewayConfig.listenHost === '::'
+        ? ['127.0.0.1', ...lanCandidates().map(({ address }) => address)]
+        : [gatewayConfig.listenHost]
     return addresses.map((address) => `http://${address}:${String(boundPort)}/`)
   }
 
@@ -230,9 +239,8 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
   const publishGateway = (session: boolean | undefined): void => {
     if (gatewayListeningLine === undefined || gatewayBoundPort === undefined) return
     const bound = gatewayBoundPort
-    const sessionText = session === true
-      ? 'minted'
-      : session === false ? 'NOT minted yet (requests answer 401 until it is)' : 'pending'
+    const sessionText =
+      session === true ? 'minted' : session === false ? 'NOT minted yet (requests answer 401 until it is)' : 'pending'
     const next = [`${gatewayListeningLine}; session ${sessionText}`, ...gatewayExtra]
     const changed = next.join('\n') !== gatewayStatus.join('\n')
     gatewayStatus = next
@@ -240,10 +248,10 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
       configured: true,
       listening: true,
       boundPort: bound,
-      ...live.upstreamPort === undefined ? {} : { upstreamPort: live.upstreamPort },
-      ...session === undefined ? {} : { sessionMinted: session },
+      ...(live.upstreamPort === undefined ? {} : { upstreamPort: live.upstreamPort }),
+      ...(session === undefined ? {} : { sessionMinted: session }),
       urls: gatewayUrls(bound),
-      notes: next.map((line) => line.replace('# gateway status: ', ''))
+      notes: next.map((line) => line.replace('# gateway status: ', '')),
     }
     if (changed) lastKey = undefined
   }
@@ -264,7 +272,8 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
     if (Date.now() - mintAttemptAt < GATEWAY_RETRY_MS / 2) return
     mintAttemptAt = Date.now()
     mintAttempts += 1
-    void running.refreshCookie()
+    void running
+      .refreshCookie()
       .then((minted) => {
         if (gateway === running) publishGateway(minted)
       })
@@ -303,13 +312,15 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
         log: (level, message) => {
           if (level === 'warn') warn(message)
           else note(message)
-        }
+        },
       })
       const { port: bound } = await started.ready
       gateway = started
       gatewayBoundPort = bound
       gatewayUpstreamPort = upstreamPort
-      note(`lan-link gateway: listening on ${gatewayConfig.listenHost}:${String(bound)} -> http://127.0.0.1:${String(upstreamPort)}`)
+      note(
+        `lan-link gateway: listening on ${gatewayConfig.listenHost}:${String(bound)} -> http://127.0.0.1:${String(upstreamPort)}`,
+      )
       for (const url of gatewayUrls(bound)) note(`lan-link gateway: ${url}`)
       const loopbackBind = gatewayConfig.listenHost === '127.0.0.1' || gatewayConfig.listenHost === '::1'
       // Publish the listener NOW and let the session exchange settle in the
@@ -332,21 +343,27 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
       // Hold the retry window while this first attempt is in flight.
       mintAttemptAt = Date.now()
       mintAttempts = 1
-      void started.refreshCookie()
+      void started
+        .refreshCookie()
         .catch(() => false)
         .then((minted) => {
           if (gateway !== started) return
-          if (!minted) warn('lan-link gateway: the host session cookie could not be minted yet; requests answer 401 until it is')
+          if (!minted)
+            warn('lan-link gateway: the host session cookie could not be minted yet; requests answer 401 until it is')
           publishGateway(minted)
         })
         .catch(() => {})
       if (gatewayConfig.verifySeam) {
-        void started.probeHostClaimSeam()
+        void started
+          .probeHostClaimSeam()
           .then(({ ok, reason }) => {
             if (gateway !== started) return
             if (ok) note(`lan-link gateway: host claim verified — ${reason}`)
             else warn(`lan-link gateway: ${reason}`)
-            gatewayExtra = [...gatewayExtra, `# gateway status: host claim ${ok ? 'verified' : 'NOT verified'} — ${reason}`]
+            gatewayExtra = [
+              ...gatewayExtra,
+              `# gateway status: host claim ${ok ? 'verified' : 'NOT verified'} — ${reason}`,
+            ]
             publishGateway(started.sessionReady() ? true : undefined)
           })
           .catch(() => {})
@@ -359,7 +376,7 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
       live.gateway = {
         ...emptyGateway(),
         configured: true,
-        error: reason
+        error: reason,
       }
     } finally {
       gatewayStarting = false
@@ -415,7 +432,7 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
         ...lan.map(({ iface, url }) => `${iface} ${url}`),
         gatewayBoundPort === undefined ? 'no-gateway' : `gateway ${String(gatewayBoundPort)}`,
         ...gatewayAll,
-        ...gatewayStatus
+        ...gatewayStatus,
       ].join('\n')
       if (key === lastKey) return
 
@@ -427,25 +444,24 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
         '',
         ...(gatewayAll.length === 0
           ? []
-          : [
-              '# LAN gateway — open on any allowed device; no token needed',
-              ...gatewayStatus,
-              ...gatewayAll,
-              ''
-            ]),
+          : ['# LAN gateway — open on any allowed device; no token needed', ...gatewayStatus, ...gatewayAll, '']),
         '# harness launch links (token) — sign a device in for 30 days',
         '# loopback, for a browser on this machine',
         loopback,
         '',
-        lan.length === 0 ? '# no local-network address found' : '# local network, for a phone (interface above each link)',
+        lan.length === 0
+          ? '# no local-network address found'
+          : '# local network, for a phone (interface above each link)',
         ...lan.flatMap(({ iface, url }) => [`# ${iface}`, url]),
-        ''
+        '',
       ].join('\n')
 
       await writeOwnerOnly(fileName, text)
       lastKey = key
       live.writtenAt = writtenAt
-      note(`lan-link: wrote ${fileName} (${String(lan.length)} LAN link(s), gateway ${gatewayBoundPort === undefined ? 'off' : `port ${String(gatewayBoundPort)}`})`)
+      note(
+        `lan-link: wrote ${fileName} (${String(lan.length)} LAN link(s), gateway ${gatewayBoundPort === undefined ? 'off' : `port ${String(gatewayBoundPort)}`})`,
+      )
     } catch (error) {
       // Never rethrow: a convenience must not be able to fail a boot entry.
       warn(`lan-link: ${String(error)}`)
@@ -475,27 +491,34 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
 
   const snapshot = (): LanLinkSnapshot => ({
     profile: {
-      ...profile.name === undefined ? {} : { name: profile.name },
-      ...profile.dir === undefined ? {} : { dir: displayPath(profile.dir) }
+      ...(profile.name === undefined ? {} : { name: profile.name }),
+      ...(profile.dir === undefined ? {} : { dir: displayPath(profile.dir) }),
     },
     file: fileName,
     displayFile: displayPath(fileName),
-    ...live.upstreamPort === undefined ? {} : { upstreamPort: live.upstreamPort },
+    ...(live.upstreamPort === undefined ? {} : { upstreamPort: live.upstreamPort }),
     links: live.links,
-    gateway: gatewayConfig === undefined
-      ? { configured: false, listening: false, urls: [], notes: live.gateway.notes, ...live.gateway.error === undefined ? {} : { error: live.gateway.error } }
-      : live.gateway,
+    gateway:
+      gatewayConfig === undefined
+        ? {
+            configured: false,
+            listening: false,
+            urls: [],
+            notes: live.gateway.notes,
+            ...(live.gateway.error === undefined ? {} : { error: live.gateway.error }),
+          }
+        : live.gateway,
     config: {
       writeFile,
       fileName,
       fileNameIsExplicit: resolved.fileNameIsExplicit,
       intervalMs,
-      gateway: gatewaySettings
+      gateway: gatewaySettings,
     },
-    ...live.writtenAt === undefined ? {} : { writtenAt: live.writtenAt },
+    ...(live.writtenAt === undefined ? {} : { writtenAt: live.writtenAt }),
     editable: readOnlyReason() === undefined,
-    ...readOnlyReason() === undefined ? {} : { readOnlyReason: readOnlyReason() },
-    ...live.saveError === undefined ? {} : { saveError: live.saveError }
+    ...(readOnlyReason() === undefined ? {} : { readOnlyReason: readOnlyReason() }),
+    ...(live.saveError === undefined ? {} : { saveError: live.saveError }),
   })
 
   /**
@@ -512,8 +535,8 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
     try {
       await configEditor.edit(row, (current) => {
         const existing = current.gateway
-        const gateway = existing !== null && typeof existing === 'object' ? existing as Record<string, unknown> : {}
-        const next: Record<string, unknown> = { ...current, gateway: { ...gateway, ...patch.gateway ?? {} } }
+        const gateway = existing !== null && typeof existing === 'object' ? (existing as Record<string, unknown>) : {}
+        const next: Record<string, unknown> = { ...current, gateway: { ...gateway, ...(patch.gateway ?? {}) } }
         if (patch.writeFile !== undefined) next.writeFile = patch.writeFile
         return next
       })
@@ -527,18 +550,21 @@ export function apply(ctx: LanLinkContext, config?: Config): void {
     snapshot,
     save: saveSettings,
     readOnlyReason,
-    logger: { info: note, warn }
+    logger: { info: note, warn },
   })
 
   const timer = setInterval(() => {
     void tick()
   }, intervalMs)
   try {
-    ctx.effect?.(() => () => {
-      clearInterval(timer)
-      if (gateway !== undefined) void gateway.close()
-      if (writeFile) void removeOwnedFile()
-    }, 'lan-link: publish loop')
+    ctx.effect?.(
+      () => () => {
+        clearInterval(timer)
+        if (gateway !== undefined) void gateway.close()
+        if (writeFile) void removeOwnedFile()
+      },
+      'lan-link: publish loop',
+    )
   } catch {
     /* ignore: the interval dies with the process anyway */
   }

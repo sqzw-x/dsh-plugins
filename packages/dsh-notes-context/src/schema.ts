@@ -64,8 +64,8 @@ import { Config as NotesConfig, type Config as NotesConfigInput } from './config
  * (`Config['~standard'].validate`), which really is the wider schema.
  */
 export const Config: Schema<BasicCompactionConfig> = Schema.object({
-	...BasicCompactionEngine.Config.dict,
-	...NotesConfig.dict,
+  ...BasicCompactionEngine.Config.dict,
+  ...NotesConfig.dict,
 }) as unknown as Schema<BasicCompactionConfig>
 
 /**

@@ -239,7 +239,10 @@ test('a section card keeps placement options inside its select', () => {
   assert.equal(selects.length, 1)
   assert.equal(selects[0].props.value, 'body')
   // Three real options — a staggered option list would render an empty control.
-  assert.deepEqual(selects[0].children.map((option) => option.props.value), ['head', 'body', 'tail'])
+  assert.deepEqual(
+    selects[0].children.map((option) => option.props.value),
+    ['head', 'body', 'tail'],
+  )
   assert.deepEqual(selects[0].children.map(textOf), ['开头', '中间', '末尾'])
 
   // The switch is a component child: assert the props it receives, then the
@@ -299,12 +302,14 @@ test('the preview lists the assembly, marks our rows and localizes warnings', ()
     bytes: 5,
     variables: ['model'],
     complete: false,
-    warnings: [{
-      code: 'duplicate',
-      sectionId: 's-a',
-      params: { title: '回答风格', other: 'identity' },
-      message: 'raw host message',
-    }],
+    warnings: [
+      {
+        code: 'duplicate',
+        sectionId: 's-a',
+        params: { title: '回答风格', other: 'identity' },
+        message: 'raw host message',
+      },
+    ],
     sections: [
       { name: 'identity', index: 0, bytes: 10, ours: false, text: '' },
       { name: 'user:system-prompt-insertion:s-a', index: 1, order: 10300, bytes: 5, ours: true, text: '' },
@@ -342,7 +347,9 @@ test('the preview header offers a refresh action and a loading state', () => {
     copying: 'idle',
     t,
     onCopy: () => {},
-    onRefresh: () => { refreshes++ },
+    onRefresh: () => {
+      refreshes++
+    },
   })
   const buttons = findAll(panel, (node) => node.type === 'button')
   const refresh = buttons.find((node) => node.props.className === 'dspi-icon-btn dspi-preview-refresh')

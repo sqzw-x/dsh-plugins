@@ -21,8 +21,14 @@ test('the client bundle is the module-table entry the page loads', () => {
   const source = assertClientBundle(bundlePath, 'dsh-lan-link')
   assert.match(source, /["']sidebar\.panellist["']/, 'registers the left-column row')
   assert.match(source, /name:\s*["']main["']/, 'registers the page body')
-  assert.ok(source.includes('/state`') || source.includes('/state"') || source.includes('/state\''), 'reads the host status route')
-  assert.ok(source.includes('/config`') || source.includes('/config"') || source.includes('/config\''), 'posts the settings route')
+  assert.ok(
+    source.includes('/state`') || source.includes('/state"') || source.includes("/state'"),
+    'reads the host status route',
+  )
+  assert.ok(
+    source.includes('/config`') || source.includes('/config"') || source.includes("/config'"),
+    'posts the settings route',
+  )
 })
 
 test('the page stylesheet only reads theme tokens', () => {
