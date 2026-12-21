@@ -60,10 +60,10 @@
  * @module dsh-notes-context/notebook
  */
 import type { Session, SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
-import { SessionSeq as toSessionSeq } from '@deepseek-ai/dsh-session'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { NOTEBOOK_SOURCE_KIND, notebookBlock, unwrapNotebookBlock } from './inject.ts'
+import { readSessionSnapshot } from './session-read.ts'
 
 /**
  * Model-facing name of the notebook tool.
@@ -324,10 +324,10 @@ interface LogRecord extends NotebookRecord {
 const INBOX_TARGETS = ['next-turn', 'next-step'] as const
 
 /** Reconstruct the inbox's pending messages from its splices, up to a seq bound. */
-function inboxAt(session: Session, event: SessionEvent): UserMessage[] {
+function inboxAt(events: readonly SessionEvent[], event: SessionEvent): UserMessage[] {
 	const state: Record<(typeof INBOX_TARGETS)[number], UserMessage[]> = { 'next-turn': [], 'next-step': [] }
-	for (let index = 0; index < session.seq; index += 1) {
-		const candidate = session.eventAt(toSessionSeq(index))
+	for (let index = 0; index < events.length; index += 1) {
+		const candidate = events[index]
 		if (candidate === undefined) break
 		if (Number(candidate.seq) > Number(event.seq)) break
 		if (candidate.type !== 'agent/inbox/spliced') continue
@@ -374,20 +374,15 @@ function inboxAt(session: Session, event: SessionEvent): UserMessage[] {
  * must outlive a compaction/rollover boundary, which replaces surface messages,
  * and shadowing is exactly the condition reported through `visible`.
  *
- * NOTE: `eventAt` / `snapshotEvents` / `ownEvents` all carry `@deprecated` in
- * 0.2.0-rc.2 ("new calls are prohibited", see
- * `dsh-session/lib/types/index.d.ts:175-207`). We deliberately use `eventAt`
- * anyway, mirroring the sanctioned in-repo precedent in
- * `dsh-tool-skill/lib/index.js:331-350` (`catalogHistory`), which performs the
- * identical newest-to-oldest `user/message` source-kind scan over a live session.
- * The async `ctx.sessionQuery.readSession(...)` path is for persisted sessions
- * and is wrong for this hot path.
+ * The caller supplies one immutable snapshot read through `Session.readEvents`
+ * (or the legacy `snapshotEvents` fallback on hosts predating it), so this scan
+ * never goes back to the deprecated synchronous readers.
  *
- * @param session - the live session to read.
+ * @param events - one immutable event snapshot in log order.
  * @returns the newest valid revision and its delivery state, or `undefined` when
  *   none was ever written or every candidate is malformed.
  */
-function scanLog(session: Session): LogRecord | undefined {
+function scanLog(events: readonly SessionEvent[]): LogRecord | undefined {
 	/** The newest revision from an authoritative arm, if any. */
 	let authoritative: LogRecord | undefined
 	/**
@@ -401,8 +396,8 @@ function scanLog(session: Session): LogRecord | undefined {
 	let requested: { text: string; seq: SessionSeq; callId: string | undefined } | undefined
 	/** Calls whose result failed, so their arguments describe a write that was refused. */
 	const rejected = new Set<string>()
-	for (let index = session.seq - 1; index >= 0; index -= 1) {
-		const event = session.eventAt(toSessionSeq(index))
+	for (let index = events.length - 1; index >= 0; index -= 1) {
+		const event = events[index]
 		if (event === undefined) {
 			throw new Error(`notes-context cannot read seq ${String(index)} below the current Session length`)
 		}
@@ -412,7 +407,7 @@ function scanLog(session: Session): LogRecord | undefined {
 			continue
 		}
 		if (event.type === 'agent/inbox/spliced') {
-			const pending = inboxAt(session, event)
+			const pending = inboxAt(events, event)
 			for (const message of pending) {
 				const data: unknown = message
 				if (!isRecord(data)) continue
@@ -513,12 +508,12 @@ function scanLog(session: Session): LogRecord | undefined {
  * @param session - the live session to read.
  * @returns the highest revision known to have been issued; the next is this + 1.
  */
-function trustedRevision(session: Session): number {
+function trustedRevision(session: Session, events: readonly SessionEvent[]): number {
 	let log = 0
 	/** Unvalidated accounts, newest first, with the call each one answers. */
 	const accounts: { revision: number; callId: string | undefined }[] = []
-	for (let index = session.seq - 1; index >= 0; index -= 1) {
-		const event = session.eventAt(toSessionSeq(index))
+	for (let index = events.length - 1; index >= 0; index -= 1) {
+		const event = events[index]
 		if (event === undefined) break
 		const delivered = recordFromEvent(event)
 		if (delivered !== undefined) {
@@ -527,7 +522,7 @@ function trustedRevision(session: Session): number {
 		}
 		if (event.type === 'agent/inbox/spliced') {
 			let found = 0
-			for (const message of inboxAt(session, event)) {
+			for (const message of inboxAt(events, event)) {
 				const data: unknown = message
 				if (!isRecord(data)) continue
 				const source = data['source']
@@ -669,13 +664,26 @@ function recordFromToolCall(event: SessionEvent): string | undefined {
  * @param session - the live session to read.
  * @returns the newest state, or `undefined` when no revision exists.
  */
-export function latestNotebook(session: Session): NotebookState | undefined {
+function notebookMemoKey(session: Session, state: SessionNotebookState): string {
+	return `${String(session.seq)}:${String(session.surface.contentGeneration)}:${String(state.version)}`
+}
+
+export async function latestNotebook(session: Session): Promise<NotebookState | undefined> {
 	const state = stateOf(session)
-	const key = `${String(session.seq)}:${String(session.surface.contentGeneration)}:${String(state.version)}`
+	const before = notebookMemoKey(session, state)
 	const memo = state.memo
-	if (memo !== undefined && memo.key === key) return memo.value
-	const value = resolveNotebook(session, state)
-	state.memo = { key, value }
+	if (memo !== undefined && memo.key === before) return memo.value
+	const events = await readSessionSnapshot(session)
+	// The snapshot is captured synchronously by the host when the read starts, but
+	// we only resume a microtask later. If anything that can change the answer moved
+	// in between, discard this snapshot and read again instead of memoizing a stale
+	// value under the current key.
+	const after = notebookMemoKey(session, state)
+	if (after !== before) return await latestNotebook(session)
+	const hit = state.memo
+	if (hit !== undefined && hit.key === after) return hit.value
+	const value = resolveNotebook(session, state, events)
+	state.memo = { key: after, value }
 	return value
 }
 
@@ -684,10 +692,11 @@ export function latestNotebook(session: Session): NotebookState | undefined {
  *
  * @param session - the live session to read.
  * @param state - the session's per-session state.
+ * @param events - the snapshot that produced the memo key's seq.
  * @returns the newest state, or `undefined` when no revision exists.
  */
-function resolveNotebook(session: Session, state: SessionNotebookState): NotebookState | undefined {
-	const newest = scanLog(session)
+function resolveNotebook(session: Session, state: SessionNotebookState, events: readonly SessionEvent[]): NotebookState | undefined {
+	const newest = scanLog(events)
 	const pending = state.pending
 	if (pending !== undefined) {
 		if (newest !== undefined && newest.id === pending.id) {
@@ -742,8 +751,8 @@ function resolveNotebook(session: Session, state: SessionNotebookState): Noteboo
  * @param session - the live session to read.
  * @returns the notebook text, or `undefined` when no revision exists.
  */
-export function latestNotebookText(session: Session): string | undefined {
-	return latestNotebook(session)?.text
+export async function latestNotebookText(session: Session): Promise<string | undefined> {
+	return (await latestNotebook(session))?.text
 }
 
 /** Inputs for {@link writeNotebook}. */
@@ -810,27 +819,36 @@ export function markNotebookWriteRejected(session: Session, text: string): void 
  * @returns the validated revision and its canonical message.
  * @throws {NotebookTooLargeError} when `text` exceeds `options.maxNotebookBytes`.
  */
-export function writeNotebook(session: Session, text: string, options: WriteNotebookOptions): PendingNotebook {
+export async function writeNotebook(session: Session, text: string, options: WriteNotebookOptions): Promise<PendingNotebook> {
 	const bytes = notebookBytes(text)
 	if (bytes > options.maxNotebookBytes) throw new NotebookTooLargeError(bytes, options.maxNotebookBytes)
-	const revision = trustedRevision(session) + 1
 	const state = stateOf(session)
-	const message: UserMessage = createUserMessage({
-		// The wrapper is applied HERE, where the notebook is stored, because the
-		// warning must travel with the text as it is replayed to the model at a
-		// later step boundary. Without it the deferred materialization is raw
-		// model-authored text arriving as an apparent user instruction — the exact
-		// injection conduit the warning exists to defuse.
-		content: [{ type: 'text', text: notebookBlock(text) }],
-		source: { kind: NOTEBOOK_SOURCE_KIND, revision },
-	})
-	state.pending = { id: String(message.id), text, revision, bytes }
-	// An accepted write supersedes an earlier rejection of the same text.
-	if (state.revisionTombstone === text) state.revisionTombstone = undefined
-	// Invalidate the memo: this write changes what `latestNotebook` answers while
-	// changing neither the log nor the surface.
-	state.version += 1
-	return { text, revision, bytes, message }
+	for (;;) {
+		// Revision allocation is a read-then-write. The snapshot is captured at
+		// the start of `readEvents`, but waiting for its promise is still an await
+		// boundary: only commit if the session log, surface and pending write are
+		// all unchanged while it was in flight. Otherwise re-read and try again.
+		const before = notebookMemoKey(session, state)
+		const events = await readSessionSnapshot(session)
+		if (notebookMemoKey(session, state) !== before) continue
+		const revision = trustedRevision(session, events) + 1
+		const message: UserMessage = createUserMessage({
+			// The wrapper is applied HERE, where the notebook is stored, because the
+			// warning must travel with the text as it is replayed to the model at a
+			// later step boundary. Without it the deferred materialization is raw
+			// model-authored text arriving as an apparent user instruction — the exact
+			// injection conduit the warning exists to defuse.
+			content: [{ type: 'text', text: notebookBlock(text) }],
+			source: { kind: NOTEBOOK_SOURCE_KIND, revision },
+		})
+		state.pending = { id: String(message.id), text, revision, bytes }
+		// An accepted write supersedes an earlier rejection of the same text.
+		if (state.revisionTombstone === text) state.revisionTombstone = undefined
+		// Invalidate the memo: this write changes what `latestNotebook` answers while
+		// changing neither the log nor the surface.
+		state.version += 1
+		return { text, revision, bytes, message }
+	}
 }
 
 /**
@@ -840,6 +858,6 @@ export function writeNotebook(session: Session, text: string, options: WriteNote
  * @returns the revision's event seq, or `undefined` while it is still pending or
  *   when no revision exists.
  */
-export function latestNotebookSeq(session: Session): SessionSeq | undefined {
-	return latestNotebook(session)?.seq
+export async function latestNotebookSeq(session: Session): Promise<SessionSeq | undefined> {
+	return (await latestNotebook(session))?.seq
 }

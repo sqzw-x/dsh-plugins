@@ -176,10 +176,10 @@ test('a user-set base knob survives the composed schema', () => {
 
 // ---------------------------------------------------------------- notebook write
 
-test('writeNotebook stores a revision without appending to the log', () => {
+test('writeNotebook stores a revision without appending to the log', async () => {
 	const session = newSession('write-1')
 	const before = session.seq
-	const written = writeNotebook(session, 'BLUE-HERON-77', writeOptions())
+	const written = await writeNotebook(session, 'BLUE-HERON-77', writeOptions())
 	// The write must NOT touch the log: appending from inside a tool body would
 	// land the notebook before that tool's own result.
 	assert.equal(session.seq, before)
@@ -188,35 +188,35 @@ test('writeNotebook stores a revision without appending to the log', () => {
 	assert.equal(written.message.content[0].text.includes('BLUE-HERON-77'), true)
 	assert.equal(written.message.source.kind, 'notes-context/notebook')
 	// Readable from the instant the call returns, before any materialization.
-	const state = latestNotebook(session)
+	const state = (await latestNotebook(session))
 	assert.equal(state?.text, 'BLUE-HERON-77')
 	assert.equal(state?.revision, 1)
 	assert.equal(state?.materialized, false)
 	assert.equal(state?.visible, false)
 })
 
-test('the byte bound is enforced before any state changes', () => {
+test('the byte bound is enforced before any state changes', async () => {
 	const session = newSession('bound-1')
 	const before = session.seq
-	assert.throws(
+	await assert.rejects(
 		() => writeNotebook(session, 'x'.repeat(20_001), writeOptions()),
 		(err) => err instanceof NotebookTooLargeError && err.bytes === 20_001 && err.limit === 16384,
 	)
 	// No partial write, and the revision counter was not consumed.
 	assert.equal(session.seq, before)
-	assert.equal(latestNotebook(session), undefined)
+	assert.equal((await latestNotebook(session)), undefined)
 })
 
-test('revisions are monotone and the newest valid one wins', () => {
+test('revisions are monotone and the newest valid one wins', async () => {
 	const session = newSession('rev-1')
-	assert.equal(writeNotebook(session, 'first', writeOptions()).revision, 1)
-	assert.equal(writeNotebook(session, 'second', writeOptions()).revision, 2)
-	assert.equal(writeNotebook(session, 'third', writeOptions()).revision, 3)
-	assert.equal(latestNotebook(session)?.text, 'third')
-	assert.equal(latestNotebook(session)?.revision, 3)
+	assert.equal((await writeNotebook(session, 'first', writeOptions())).revision, 1)
+	assert.equal((await writeNotebook(session, 'second', writeOptions())).revision, 2)
+	assert.equal((await writeNotebook(session, 'third', writeOptions())).revision, 3)
+	assert.equal((await latestNotebook(session))?.text, 'third')
+	assert.equal((await latestNotebook(session))?.revision, 3)
 })
 
-test('a session that logs its own tool/call first still starts at revision 1', () => {
+test('a session that logs its own tool/call first still starts at revision 1', async () => {
 	// The agent loop logs `tool/call` BEFORE the tool's execute runs, so a real
 	// session always has a tool/call for the write currently being served. That
 	// call must not be counted as a prior revision.
@@ -226,10 +226,10 @@ test('a session that logs its own tool/call first still starts at revision 1', (
 		name: 'context_notes',
 		arguments: JSON.stringify({ text: 'FIRST' }),
 	})
-	assert.equal(writeNotebook(session, 'FIRST', writeOptions()).revision, 1)
+	assert.equal((await writeNotebook(session, 'FIRST', writeOptions())).revision, 1)
 })
 
-test('revisions stay exactly sequential when every call is logged first', () => {
+test('revisions stay exactly sequential when every call is logged first', async () => {
 	const session = newSession('rev-seq')
 	for (let n = 1; n <= 3; n += 1) {
 		appendOne(session, 'tool/call', {
@@ -237,7 +237,7 @@ test('revisions stay exactly sequential when every call is logged first', () => 
 			name: 'context_notes',
 			arguments: JSON.stringify({ text: `v${n}` }),
 		})
-		const written = writeNotebook(session, `v${n}`, writeOptions())
+		const written = await writeNotebook(session, `v${n}`, writeOptions())
 		assert.equal(written.revision, n, `write ${n} should allocate revision ${n}`)
 		appendOne(session, 'tool/result', {
 			callId: `call-${n}`,
@@ -252,10 +252,10 @@ test('revisions stay exactly sequential when every call is logged first', () => 
 		}, { surfaceOp: 'append' })
 		// The write path appends nothing: the call and this result are its whole record.
 	}
-	assert.equal(latestNotebook(session)?.revision, 3)
+	assert.equal((await latestNotebook(session))?.revision, 3)
 })
 
-test('a refused write is not recovered from its tool/call argument', () => {
+test('a refused write is not recovered from its tool/call argument', async () => {
 	// A rejected write leaves two traces: the request in `tool/call` and a failed
 	// result. Recovery must pair them, or a notebook the plugin already refused
 	// comes back as current after a restart.
@@ -275,10 +275,10 @@ test('a refused write is not recovered from its tool/call argument', () => {
 			isError: true,
 		},
 	}, { surfaceOp: 'append' })
-	assert.equal(latestNotebook(session), undefined)
+	assert.equal((await latestNotebook(session)), undefined)
 })
 
-test('an accepted write is still recovered from its tool/call argument', () => {
+test('an accepted write is still recovered from its tool/call argument', async () => {
 	// The guard above must not swallow ordinary writes: a successful result carries
 	// a revision account, and the request supplies the text.
 	const session = newSession('accept-1')
@@ -297,29 +297,29 @@ test('an accepted write is still recovered from its tool/call argument', () => {
 		},
 	}, { surfaceOp: 'append' })
 
-	const recovered = latestNotebook(session)
+	const recovered = (await latestNotebook(session))
 	assert.equal(recovered?.text, 'KEPT')
 	assert.equal(recovered?.revisionTrusted, true)
 })
 
-test('clearing the notebook is a revision, not a deletion', () => {
+test('clearing the notebook is a revision, not a deletion', async () => {
 	const session = newSession('clear-1')
-	writeNotebook(session, 'something', writeOptions())
-	const cleared = writeNotebook(session, '', writeOptions())
+	await writeNotebook(session, 'something', writeOptions())
+	const cleared = await writeNotebook(session, '', writeOptions())
 	assert.equal(cleared.revision, 2)
-	assert.equal(latestNotebook(session)?.text, '')
+	assert.equal((await latestNotebook(session))?.text, '')
 })
 
-test('a notebook is recovered from the log after materializing', () => {
+test('a notebook is recovered from the log after materializing', async () => {
 	const session = newSession('log-1')
-	const written = writeNotebook(session, 'PERSISTED-NOTE', writeOptions())
+	const written = await writeNotebook(session, 'PERSISTED-NOTE', writeOptions())
 	// Materialize exactly the message the write produced, as the agent loop does
 	// at the next step boundary. The wrapper travels on the message, and the
 	// store must hand the inner text back — so reading after materializing must
 	// return the text that was written, not the wrapper.
 	appendOne(session, 'user/message', written.message, { surfaceOp: 'append' })
 
-	const state = latestNotebook(session)
+	const state = (await latestNotebook(session))
 	assert.equal(state?.text, 'PERSISTED-NOTE')
 	assert.equal(state?.revision, 1)
 	assert.equal(state?.materialized, true)
@@ -327,22 +327,22 @@ test('a notebook is recovered from the log after materializing', () => {
 	assert.equal(typeof state?.seq, 'number')
 })
 
-test('read-after-write is idempotent: the warning wrapper cannot accumulate', () => {
+test('read-after-write is idempotent: the warning wrapper cannot accumulate', async () => {
 	const session = newSession('idem-1')
-	const first = writeNotebook(session, 'STABLE', writeOptions())
+	const first = await writeNotebook(session, 'STABLE', writeOptions())
 	appendOne(session, 'user/message', first.message, { surfaceOp: 'append' })
 
 	// A model that reads and writes back the same text must not grow the record.
-	const readBack = latestNotebook(session)
+	const readBack = (await latestNotebook(session))
 	assert.equal(readBack?.text, 'STABLE')
-	const second = writeNotebook(session, readBack.text, writeOptions())
+	const second = await writeNotebook(session, readBack.text, writeOptions())
 	assert.equal(second.bytes, first.bytes)
-	assert.equal(latestNotebook(session)?.bytes, first.bytes)
+	assert.equal((await latestNotebook(session))?.bytes, first.bytes)
 })
 
-test('a shadowed notebook stays readable and reports itself as not visible', () => {
+test('a shadowed notebook stays readable and reports itself as not visible', async () => {
 	const session = newSession('shadow-1')
-	const first = writeNotebook(session, 'NOTEBOOK-V1', writeOptions())
+	const first = await writeNotebook(session, 'NOTEBOOK-V1', writeOptions())
 	const firstEvent = appendOne(session, 'user/message', first.message, { surfaceOp: 'append' })
 	// A filler node we then roll over together with the notebook.
 	const filler = appendOne(session, 'user/message', {
@@ -364,13 +364,27 @@ test('a shadowed notebook stays readable and reports itself as not visible', () 
 	})
 
 	// Off the model-visible surface, but still in the append-only log.
-	const state = latestNotebook(session)
+	const state = (await latestNotebook(session))
 	assert.equal(state?.text, 'NOTEBOOK-V1')
 	assert.equal(state?.visible, false)
 	assert.equal(state?.materialized, true)
 	assert.equal(session.surface.nodes.includes(state.seq), false)
 })
 
+test('notebook recovery prefers readEvents and keeps a snapshotEvents fallback for old hosts', async () => {
+	const modern = newSession('read-events-notebook-modern')
+	await writeNotebook(modern, 'MODERN-NOTE', writeOptions())
+	Object.defineProperty(modern, 'snapshotEvents', {
+		value: () => { throw new Error('latestNotebook must use readEvents when the host has it') },
+	})
+	assert.equal((await latestNotebook(modern))?.text, 'MODERN-NOTE')
+
+	const legacy = newSession('read-events-notebook-legacy')
+	await writeNotebook(legacy, 'LEGACY-NOTE', writeOptions())
+	Object.defineProperty(legacy, 'readEvents', { value: undefined })
+	assert.equal((await latestNotebook(legacy))?.text, 'LEGACY-NOTE')
+	assert.equal((await writeNotebook(legacy, 'LEGACY-NEXT', writeOptions())).revision, 2)
+})
 // ---------------------------------------------------------------- rendering
 
 test('notebookBlock carries the untrusted-record warning and the text verbatim', () => {
@@ -513,7 +527,7 @@ test('the removed entry-count settings leave the schema but old configs still lo
 // the point of use: a captured value would freeze and the edit would need a
 // restart. This test reproduces that commit against the real handle.
 
-test('a volatile commit is visible to the next read through the same handle', () => {
+test('a volatile commit is visible to the next read through the same handle', async () => {
 	const resolved = notesConfig()
 	assert.equal(resolved.maxNotebookBytes.get(), 16384)
 
@@ -525,7 +539,7 @@ test('a volatile commit is visible to the next read through the same handle', ()
 	// And the write path must honour it, which is what "applies without restart" means.
 	const session = newSession('live-1')
 	const options = { maxNotebookBytes: resolved.maxNotebookBytes.get() }
-	assert.throws(() => writeNotebook(session, 'x'.repeat(5000), options), NotebookTooLargeError)
+	await assert.rejects(() => writeNotebook(session, 'x'.repeat(5000), options), NotebookTooLargeError)
 })
 
 // ---------------------------------------------------------------- base policy plumbing
@@ -824,7 +838,7 @@ test('scope narrows a search to one kind of event', async () => {
 
 test('the plugin own notebook messages are not user events', async () => {
 	const session = newSession('search-6')
-	const written = writeNotebook(session, 'NOTEBODY is the marker', writeOptions())
+	const written = await writeNotebook(session, 'NOTEBODY is the marker', writeOptions())
 	appendOne(session, 'user/message', written.message, { surfaceOp: 'append' })
 	const cfg = notesConfig()
 
@@ -892,13 +906,13 @@ test('system and developer messages render their own body', async () => {
 })
 
 
-test('a quoted revision account does not hide the notebook', () => {
+test('a quoted revision account does not hide the notebook', async () => {
 	// Any tool output can quote `Notebook revision N — …`: a `context_history` read
 	// of an earlier result does exactly that. An account only counts once the call
 	// it answers is found to be `context_notes`, or reading history would silently
 	// erase the notebook.
 	const session = newSession('search-12')
-	const written = writeNotebook(session, 'THE NOTEBOOK', writeOptions())
+	const written = await writeNotebook(session, 'THE NOTEBOOK', writeOptions())
 	appendOne(session, 'tool/call', { callId: 'notes-1', name: 'context_notes', arguments: JSON.stringify({ text: 'THE NOTEBOOK' }) })
 	appendOne(session, 'tool/result', {
 		message: {
@@ -909,7 +923,7 @@ test('a quoted revision account does not hide the notebook', () => {
 			source: { kind: 'tool', toolCallId: 'notes-1' },
 		},
 	}, { surfaceOp: 'append' })
-	assert.equal(latestNotebook(session)?.text, 'THE NOTEBOOK')
+	assert.equal((await latestNotebook(session))?.text, 'THE NOTEBOOK')
 
 	appendOne(session, 'tool/call', { callId: 'history-1', name: 'context_history', arguments: '{}' })
 	appendOne(session, 'tool/result', {
@@ -922,10 +936,10 @@ test('a quoted revision account does not hide the notebook', () => {
 		},
 	}, { surfaceOp: 'append' })
 
-	const after = latestNotebook(session)
+	const after = (await latestNotebook(session))
 	assert.equal(after?.text, 'THE NOTEBOOK')
 	// And the quoted number must not inflate the next allocation.
-	assert.equal(writeNotebook(session, 'NEXT', writeOptions()).revision, 2)
+	assert.equal((await writeNotebook(session, 'NEXT', writeOptions())).revision, 2)
 })
 
 // ---------------------------------------------------------------- the hold
@@ -961,14 +975,14 @@ test('the hold binds regardless of what either side thinks the token count is', 
 	}
 })
 
-test('a notebook written past the held revision releases the hold', () => {
+test('a notebook written past the held revision releases the hold', async () => {
 	assert.deepEqual(decideHold(holdInputs({ revision: 4 })), { action: 'compact', defers: 0 })
 	// Rewriting the SAME text still allocates a new revision, so a model that
 	// re-read and re-affirmed its record counts as having answered.
 	const session = newSession('hold-1')
-	writeNotebook(session, 'SAME', writeOptions())
-	writeNotebook(session, 'SAME', writeOptions())
-	assert.equal(latestNotebook(session)?.revision, 2)
+	await writeNotebook(session, 'SAME', writeOptions())
+	await writeNotebook(session, 'SAME', writeOptions())
+	assert.equal((await latestNotebook(session))?.revision, 2)
 	assert.equal(decideHold(holdInputs({ revision: 2, hold: armed(1) })).action, 'compact')
 })
 
@@ -1083,76 +1097,76 @@ function newEngine(overrides = {}) {
 	return { ctx, engine, store }
 }
 
-test('the reminder arms a hold the engine honours, and a write releases it', () => {
+test('the reminder arms a hold the engine honours, and a write releases it', async () => {
 	const { engine } = newEngine()
 	const session = newSession('wired-1')
-	writeNotebook(session, 'STALE-REVISION', writeOptions())
-	const revision = latestNotebook(session)?.revision ?? 0
+	await writeNotebook(session, 'STALE-REVISION', writeOptions())
+	const revision = (await latestNotebook(session))?.revision ?? 0
 
 	engine.armHold(session, { revision, boundary: -1 })
 	assert.equal(engine.hasHold(session), true)
 	// Unwritten: the engine must refuse the pressure rollover even though pressure
 	// is the backend's own reason to run.
-	assert.equal(engine.heldForTest(session, liveSignal()), true)
+	assert.equal(await engine.heldForTest(session, liveSignal()), true)
 
 	// The model answers with a write; the reminder releases the hold.
-	writeNotebook(session, 'FRESH-REVISION', writeOptions())
+	await writeNotebook(session, 'FRESH-REVISION', writeOptions())
 	engine.releaseHold(session)
 	assert.equal(engine.hasHold(session), false)
-	assert.equal(engine.heldForTest(session, liveSignal()), false)
+	assert.equal(await engine.heldForTest(session, liveSignal()), false)
 })
 
-test('a hold armed under an old revision cannot outlive an answered one', () => {
+test('a hold armed under an old revision cannot outlive an answered one', async () => {
 	// Even if a release is lost (a reload, a different code path), the revision
 	// comparison is the backstop: once the notebook is newer than the hold, the
 	// engine compacts on its own.
 	const { engine } = newEngine()
 	const session = newSession('wired-2')
-	writeNotebook(session, 'ONE', writeOptions())
+	await writeNotebook(session, 'ONE', writeOptions())
 	engine.armHold(session, { revision: 1, boundary: -1 })
-	writeNotebook(session, 'TWO', writeOptions())
-	assert.equal(engine.heldForTest(session, liveSignal()), false)
+	await writeNotebook(session, 'TWO', writeOptions())
+	assert.equal(await engine.heldForTest(session, liveSignal()), false)
 })
 
-test('an unanswered hold expires instead of stalling the session forever', () => {
+test('an unanswered hold expires instead of stalling the session forever', async () => {
 	const { engine } = newEngine()
 	const session = newSession('wired-3')
-	writeNotebook(session, 'NEVER-REWRITTEN', writeOptions())
-	engine.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
+	await writeNotebook(session, 'NEVER-REWRITTEN', writeOptions())
+	engine.armHold(session, { revision: (await latestNotebook(session))?.revision ?? 0, boundary: -1 })
 	const decisions = []
-	for (let attempt = 0; attempt < 5; attempt += 1) decisions.push(engine.heldForTest(session, liveSignal()))
+	for (let attempt = 0; attempt < 5; attempt += 1) decisions.push(await engine.heldForTest(session, liveSignal()))
 	// Four postponements, then it gives up and lets the rollover through.
 	assert.deepEqual(decisions, [true, true, true, true, false])
 	assert.equal(engine.hasHold(session), false)
 })
 
-test('the master switch also stops an armed hold from postponing', () => {
+test('the master switch also stops an armed hold from postponing', async () => {
 	// There is one switch, so it has to cover both halves: with the plugin switched
 	// off live, a hold armed a moment earlier must not keep postponing rollovers
 	// that nothing is asking the model to refresh for.
 	// Compare the same hold under both settings, one fresh session each.
-	const armed = (engine, id) => {
+	const armed = async (engine, id) => {
 		const session = newSession(id)
-		writeNotebook(session, 'STALE', writeOptions())
-		engine.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
-		return engine.heldForTest(session, liveSignal())
+		await writeNotebook(session, 'STALE', writeOptions())
+		engine.armHold(session, { revision: (await latestNotebook(session))?.revision ?? 0, boundary: -1 })
+		return await engine.heldForTest(session, liveSignal())
 	}
-	assert.equal(armed(newEngine().engine, 'wired-4a'), true, 'enabled: the hold postpones')
-	assert.equal(armed(newEngine({ enabled: false }).engine, 'wired-4b'), false, 'disabled: it must not')
+	assert.equal(await armed(newEngine().engine, 'wired-4a'), true, 'enabled: the hold postpones')
+	assert.equal(await armed(newEngine({ enabled: false }).engine, 'wired-4b'), false, 'disabled: it must not')
 })
 
-test('a completed rollover clears the hold it was armed against', () => {
+test('a completed rollover clears the hold it was armed against', async () => {
 	// A stale hold must not survive into the next window: with the reminder turned
 	// off there is nothing to re-arm it, and it would postpone a rollover nobody
 	// asked to hold.
 	const { engine, store } = newEngine()
 	const session = sessionIn(store, 'wired-5')
-	writeNotebook(session, 'STALE', writeOptions())
-	engine.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
-	assert.equal(engine.heldForTest(session, liveSignal()), true)
+	await writeNotebook(session, 'STALE', writeOptions())
+	engine.armHold(session, { revision: (await latestNotebook(session))?.revision ?? 0, boundary: -1 })
+	assert.equal(await engine.heldForTest(session, liveSignal()), true)
 
 	appendOne(session, 'compaction/end', { compactionId: 'c1', owner: null })
-	assert.equal(engine.heldForTest(session, liveSignal()), false)
+	assert.equal(await engine.heldForTest(session, liveSignal()), false)
 })
 
 // ---------------------------------------------------------------- no-notebook fallback
@@ -1199,7 +1213,7 @@ test('a notebook on record keeps the zero-call boundary', async () => {
 	const { engine } = newEngine()
 	const calls = stubParentSummarize(engine)
 	const session = newSession('fallback-2')
-	writeNotebook(session, 'THE NOTEBOOK', writeOptions())
+	await writeNotebook(session, 'THE NOTEBOOK', writeOptions())
 	const result = await engine.summarizeForTest(replay(3), { session })
 	assert.equal(calls.length, 0, 'a notebook means no provider call at all')
 	assert.equal(result.llmStreamCall, undefined, 'a static rollover must not claim a provider call')
@@ -1214,8 +1228,8 @@ test('an empty notebook still counts as a notebook', async () => {
 	const { engine } = newEngine()
 	const calls = stubParentSummarize(engine)
 	const session = newSession('fallback-3')
-	writeNotebook(session, '', writeOptions())
-	assert.notEqual(latestNotebook(session), undefined)
+	await writeNotebook(session, '', writeOptions())
+	assert.notEqual((await latestNotebook(session)), undefined)
 	const result = await engine.summarizeForTest(replay(2), { session })
 	assert.equal(calls.length, 0, 'an explicitly cleared notebook must not trigger the fallback')
 	assert.equal(result.llmStreamCall, undefined)
@@ -1273,24 +1287,24 @@ test('a preset-scoped backend becomes this plugin’s engine in place', async ()
 
 	// And the taken-over instance really produces the notebook checkpoint.
 	const session = newSession('adopt-1')
-	writeNotebook(session, 'ADOPTED NOTEBOOK', writeOptions())
+	await writeNotebook(session, 'ADOPTED NOTEBOOK', writeOptions())
 	const result = await backend.summarizeForTest(replay(2), { session })
 	assert.equal(result.llmStreamCall, undefined)
 	assert.equal(result.summary[0].text.includes('ADOPTED NOTEBOOK'), true)
 	assert.equal(result.summary[0].text.includes(DEFAULT_ROLLOVER_TEMPLATE), true)
 })
 
-test('an adopted backend honours the hold this plugin arms', () => {
+test('an adopted backend honours the hold this plugin arms', async () => {
 	const { backend } = newBaseBackend()
 	const adopted = adoptNotesBackend(backend, notesConfig())
 	const session = newSession('adopt-2')
-	writeNotebook(session, 'STALE', writeOptions())
-	adopted.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
-	assert.equal(adopted.heldForTest(session, liveSignal()), true)
+	await writeNotebook(session, 'STALE', writeOptions())
+	adopted.armHold(session, { revision: (await latestNotebook(session))?.revision ?? 0, boundary: -1 })
+	assert.equal(await adopted.heldForTest(session, liveSignal()), true)
 	adopted.releaseHold(session)
-	assert.equal(adopted.heldForTest(session, liveSignal()), false)
-	adopted.armHold(session, { revision: latestNotebook(session)?.revision ?? 0, boundary: -1 })
-	assert.equal(adopted.heldForTest(session, liveSignal()), true)
+	assert.equal(await adopted.heldForTest(session, liveSignal()), false)
+	adopted.armHold(session, { revision: (await latestNotebook(session))?.revision ?? 0, boundary: -1 })
+	assert.equal(await adopted.heldForTest(session, liveSignal()), true)
 })
 
 test('a backend of another class is left alone', () => {
@@ -1362,7 +1376,7 @@ function newReminderHarness() {
 	registerNotesReminder(ctx, notesConfig())
 	const session = {
 		seq: 0,
-		eventAt: () => undefined,
+		readEvents: async () => [],
 		requestHeader: () => ({ config: { provider: 'p', model: 'm', maxTokens: 1000 } }),
 		surface: { contentGeneration: 0, nodes: [] },
 	}

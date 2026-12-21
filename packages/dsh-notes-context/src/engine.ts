@@ -652,7 +652,7 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 	 * @param signal - the turn's cancellation signal.
 	 * @returns whether the rollover waits for the writer.
 	 */
-	heldForTest(session: Session, signal: AbortSignal): boolean {
+	heldForTest(session: Session, signal: AbortSignal): Promise<boolean> {
 		return this.heldForNotebook(session, signal)
 	}
 
@@ -667,14 +667,14 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 	 * @param signal - the turn's cancellation signal.
 	 * @returns true when the rollover should be skipped for this step.
 	 */
-	private heldForNotebook(session: Session, signal: AbortSignal): boolean {
+	private async heldForNotebook(session: Session, signal: AbortSignal): Promise<boolean> {
 		const hold = this.holds.get(session)
 		const decision = decideHold({
 			hold,
 			/* The master switch gates the hold too: with the plugin switched off live,
 			 * a hold armed a moment earlier must not keep postponing rollovers. */
 			enabled: this.notes.enabled.get(),
-			revision: latestNotebook(session)?.revision ?? 0,
+			revision: (await latestNotebook(session))?.revision ?? 0,
 			defers: this.holdDefers.get(session) ?? 0,
 			maxDefers: HOLD_MAX_DEFERS,
 			aborted: signal.aborted,
@@ -823,7 +823,7 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 		 * so the other one stands down instead of racing it for the same surface. */
 		const scoped = scopedCompactionFor(this.ctx, agent)
 		if (scoped !== undefined && scoped !== this) return null
-		if (trigger === 'pressure' && this.heldForNotebook(agent.session, signal)) return null
+		if (trigger === 'pressure' && (await this.heldForNotebook(agent.session, signal))) return null
 		return super.compactIfNeeded(agent, trigger, signal)
 	}
 
@@ -852,7 +852,7 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 	 *
 	 * @param input - the replayed conversation prefix the parent priced.
 	 * @param agent - the owning agent; supplies the session whose notebook is projected.
-	 * @param signal - optional cancellation; never ignored, though the work here is synchronous.
+	 * @param signal - optional cancellation; checked before and after the awaited notebook read.
 	 * @returns the static summary blocks plus the configured static route label.
 	 */
 	protected override async summarize(
@@ -861,7 +861,7 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
 		signal?: AbortSignal,
 	): Promise<StaticSummaryResult> {
 		signal?.throwIfAborted()
-		const notebook = latestNotebook(agent.session)
+		const notebook = await latestNotebook(agent.session)
 		signal?.throwIfAborted()
 		if (notebook === undefined) {
 			/* No notebook, no reason for a zero-call boundary. The parent's

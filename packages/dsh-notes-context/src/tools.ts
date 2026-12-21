@@ -27,6 +27,7 @@ import {
 	writeNotebook,
 } from './notebook.ts'
 import { NOTEBOOK_SOURCE_KIND, REMINDER_SOURCE_KIND } from './inject.ts'
+import { readSessionSnapshot } from './session-read.ts'
 
 /**
  * Model-facing name of the notebook tool.
@@ -390,23 +391,6 @@ function utf8Window(bytes: Buffer, start: number, maxBytes: number): Utf8Window 
 	return { text: bytes.toString('utf8', start, end), end }
 }
 
-/**
- * Read the Session's event snapshot through the async API when the host has it.
- *
- * DSH 0.2.3-alpha.4 introduced `Session.readEvents` as the non-deprecated
- * successor to the synchronous `snapshotEvents` (existing callers may remain
- * unmigrated, but new calls are prohibited). This package still declares
- * support down to 0.2.0-rc.2, where only `snapshotEvents` exists, so the old
- * call is kept solely as that compatibility fallback.
- *
- * @param session - the live session to read.
- * @returns the immutable event snapshot.
- */
-async function readSessionSnapshot(session: Session): Promise<readonly SessionEvent[]> {
-	const modern = session as unknown as { readEvents?: () => Promise<readonly SessionEvent[]> }
-	if (typeof modern.readEvents === 'function') return await modern.readEvents()
-	return session.snapshotEvents()
-}
 
 /**
  * Render the selected events in full, then return one UTF-8 byte page of that
@@ -613,7 +597,7 @@ export function registerTools(ctx: Context, cfg: Config): boolean {
 					// in the conversation a second time for no new information.
 					let written
 					try {
-						written = writeNotebook(session, args.text, { maxNotebookBytes })
+						written = await writeNotebook(session, args.text, { maxNotebookBytes })
 					} catch (error) {
 						// The rejected text is already in the log as this call's `tool/call`
 						// argument, so tell the store not to resurrect it on recovery.
@@ -631,7 +615,7 @@ export function registerTools(ctx: Context, cfg: Config): boolean {
 						revision: written.revision,
 					}
 				}
-				const revision = latestNotebook(session)
+				const revision = await latestNotebook(session)
 				if (revision === undefined) {
 					return {
 						present: false,

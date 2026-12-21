@@ -52,8 +52,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { CompactionEngine } from '@deepseek-ai/dsh-compaction'
-import type { Session } from '@deepseek-ai/dsh-session'
-import { SessionSeq as toSessionSeq } from '@deepseek-ai/dsh-session'
+import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 /* Type-only, erased at build time: loads `dsh-token-meter`'s `Context`
  * augmentation so `ctx.tokenMeter` is typed. The runtime service is supplied by
  * whatever mounts the meter. */
@@ -65,6 +64,7 @@ import { asPressurePolicySource, readPressurePolicy, resolveThresholdTokens } fr
 import type { PressurePolicySource } from './engine.ts'
 import { reminderMessage } from './inject.ts'
 import { latestNotebook } from './notebook.ts'
+import { readSessionSnapshot } from './session-read.ts'
 import { CONTEXT_NOTES_TOOL } from './tools.ts'
 
 /**
@@ -155,9 +155,9 @@ function newState(): ReminderState {
  * A single newest-to-oldest scan for the latest `compaction/*` marker, run at
  * most once per session. It mirrors the parent's own
  * `inspectCompactionEntryState` (`dsh-compaction-basic/lib/index.js:704-736`),
- * which performs the identical reverse scan on a live session, and — like
- * `dsh-tool-skill/lib/index.js:331-350` — accepts the `@deprecated` log read
- * because the async persisted-session query path is wrong for a step boundary.
+ * which performs the identical reverse scan on a live session. It reads one
+ * immutable snapshot through the non-deprecated async Session API; the host
+ * captures that snapshot when the call starts, before awaiting it yields.
  *
  * The first `compaction/*` marker found is decisive: an unmatched
  * `compaction/start` means a transaction is open, and a `compaction/end` means
@@ -166,10 +166,17 @@ function newState(): ReminderState {
  * @param session - the live session to scan.
  * @param state - the record to populate.
  */
-function recoverBoundary(session: Session, state: ReminderState): void {
+async function recoverBoundary(session: Session, state: ReminderState): Promise<void> {
+	let events: readonly SessionEvent[]
+	for (;;) {
+		events = await readSessionSnapshot(session)
+		// A live append during the await has already reached its event listener;
+		// scan the newer snapshot so the boundary cannot fall behind that listener.
+		if (session.seq === events.length) break
+	}
 	state.recovered = true
-	for (let seq = session.seq - 1; seq >= 0; seq -= 1) {
-		const event = session.eventAt(toSessionSeq(seq))
+	for (let index = events.length - 1; index >= 0; index -= 1) {
+		const event = events[index]
 		if (event === undefined) return
 		if (event.type === 'compaction/start') {
 			state.compacting = true
@@ -286,7 +293,7 @@ async function planReminder(
 	 * stale again over the whole lead before the boundary arrived. */
 	if (tokens < thresholdTokens) return undefined
 	
-	const revision = latestNotebook(session)?.revision ?? 0
+	const revision = (await latestNotebook(session))?.revision ?? 0
 
 	/* The backend is going to compact on this very step unless it is held. Asking
 	 * here, arming the hold, and letting `compactIfNeeded` decline is what makes
@@ -413,13 +420,21 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
 	}
 
 	/** The session's record, recovering its boundary on first sight. */
-	const stateOf = (session: Session): ReminderState => {
+	const recoveries = new WeakMap<Session, Promise<void>>()
+	const stateOf = async (session: Session): Promise<ReminderState> => {
 		let state = states.get(session)
 		if (state === undefined) {
 			state = newState()
 			states.set(session, state)
 		}
-		if (!state.recovered) recoverBoundary(session, state)
+		if (!state.recovered) {
+			let recovery = recoveries.get(session)
+			if (recovery === undefined) {
+				recovery = recoverBoundary(session, state).finally(() => recoveries.delete(session))
+				recoveries.set(session, recovery)
+			}
+			await recovery
+		}
 		return state
 	}
 
@@ -438,7 +453,7 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
 		'agent/pre-step',
 		async ({ agent, signal, step }, next) => {
 			const session = agent.session
-			const state = stateOf(session)
+			const state = await stateOf(session)
 
 			let plan: { kind: ReminderKind; boundary: number; revision: number; backend: CompactionEngine } | undefined
 			try {
@@ -502,7 +517,7 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
 	 * ends the ask (`revision > holdRevision` makes planReminder silent), and
 	 * clearing the boundary here would re-arm a hold for a notebook the model has
 	 * just rewritten. */
-	ctx.on('session/event', (session, event) => {
+	ctx.on('session/event', async (session, event) => {
 		if (event.type !== 'tool/call') return
 		const state = states.get(session)
 		if (state === undefined || state.holdBoundary === undefined) return
@@ -510,7 +525,7 @@ export function registerNotesReminder(ctx: Context, config: NotesLiveConfig): vo
 		if (typeof data !== 'object' || data === null) return
 		if ((data as { name?: unknown }).name !== CONTEXT_NOTES_TOOL) return
 		if (!isNotebookWrite(data)) return
-		const revision = latestNotebook(session)?.revision ?? 0
+		const revision = (await latestNotebook(session))?.revision ?? 0
 		if (revision <= (state.holdRevision ?? 0)) return
 		releaseHold(ctx, state.backend, session)
 	})
