@@ -1,8 +1,4 @@
-/**
- * Manifest and artifact contract: the package has to declare itself the way the
- * Harness loader and dsh-client-modules expect, and the built bundle has to be
- * the lazy-CJS factory the page's module table calls.
- */
+/** Manifest and built-artifact contract expected by the Harness loader. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
@@ -38,10 +34,7 @@ test('bundle 补丁存在，且插入的就是本插件的条目', () => {
 test('客户端声明：web 平台、声明注入的宿主包、入口指向构建产物', () => {
   assert.equal(pkg.dsh?.client?.platform, 'web')
   assert.ok(Array.isArray(pkg.dsh?.client?.inject) && pkg.dsh.client.inject.length > 0)
-  // 一条边一个用途：ui-session 提供会话面，ui-session-status 提供被观察的
-  // `uiSession.sessionStatus` 状态表（0.2.3 起独立成包），ui-workspace 提供点击
-  // 通知时要用的 `uiWorkspace.openSession`。这些只是模块装载/预取元数据，不参与
-  // apply 排序（见 dsh-client-modules 的 graph row），因此这里只钉住"别被删掉"。
+  // 每条依赖边各司其职；这些是模块装载/预取元数据，不参与 apply 排序，只钉住别被删掉。
   for (const name of [
     '@deepseek-ai/dsh-client-ui-session',
     '@deepseek-ai/dsh-client-ui-session-status',

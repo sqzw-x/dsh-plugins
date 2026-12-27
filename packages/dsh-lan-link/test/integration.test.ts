@@ -1,13 +1,5 @@
-/**
- * Mount the plugin the way the loader does: a real Cordis context, the real
- * `Config` schema, and the toolkit's web-server double in place of a listener.
- *
- * The unit tests call `apply()` with plain objects, which cannot catch a
- * service method that loses its receiver or a schema default that never lands.
- * This file is the one place that can.
- *
- * Run: node --test test/integration.test.ts
- */
+/** Mount through real Cordis and the toolkit web-server double: catches receiver
+ * and schema-default bugs that plain-object unit doubles cannot. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'

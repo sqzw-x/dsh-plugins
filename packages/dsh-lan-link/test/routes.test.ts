@@ -1,12 +1,5 @@
-/**
- * The settings routes: what the page may read, what it may write, and the
- * guards in front of both.
- *
- * The write path is the interesting one — it answers `202` before touching the
- * profile, because the write restarts the very row serving the request.
- *
- * Run: node --test test/routes.test.ts
- */
+/** Settings routes: read/write validation and same-origin guards. The write
+ * answers 202 before touching the profile because it restarts the serving row. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'

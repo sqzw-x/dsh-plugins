@@ -1,10 +1,4 @@
-/**
- * The two languages this page ships, kept apart from the component so the
- * dictionaries can be compared without a browser: a missing key in one of them
- * is a test failure here rather than a blank label in the Web UI.
- *
- * @module dsh-lan-link/locale
- */
+/** Both dictionaries live here so tests can compare their keys without a browser. */
 
 /** Simplified Chinese copy. */
 export const zh: Record<string, string> = {

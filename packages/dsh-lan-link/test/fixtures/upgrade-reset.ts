@@ -1,17 +1,5 @@
-/**
- * Fixture for the reset regression: one paired device opens a WebSocket through
- * the gateway and then vanishes the way a phone does when its screen locks or it
- * moves between Wi-Fi and cellular — a TCP reset, not a close.
- *
- * The gateway must survive that. Node removed its own socket error listener when
- * it handed the socket to 'upgrade', so an unlistened socket turns the reset into
- * an uncaught error event; in the harness host an uncaught exception is fatal,
- * which is how one device dropping off took the whole desktop app down. The
- * failure can only be observed out of process, hence this fixture: it exits 0
- * only when the gateway survived *and* still serves requests afterwards.
- *
- * Run: node test/fixtures/upgrade-reset.ts
- */
+/** Out-of-process fixture: a device resets its upgraded tunnel; exits 0 only if
+ * the gateway survives the uncaught socket error and still serves requests. */
 import http from 'node:http'
 import net from 'node:net'
 import { startLanGateway } from '../../lib/gateway.js'

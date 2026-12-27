@@ -7,11 +7,7 @@ import { dirname, join } from 'node:path'
 const here = dirname(fileURLToPath(import.meta.url))
 const bundle = readFileSync(join(here, '..', 'lib', 'client.js'), 'utf8')
 
-/**
- * A React stand-in: enough shape for the page to build an element tree, without
- * running effects (the first render is the loading state, which is what a panel
- * that cannot reach the host shows anyway).
- */
+/** Minimal React stand-in that builds element trees without running effects. */
 function fakeReact() {
   const createElement = (type, props, ...children) => ({ type, props: props ?? {}, children })
   return {
@@ -40,7 +36,6 @@ function loadClient() {
     if (id === 'react') return react
     throw new Error(`unexpected require(${id})`)
   }
-  // The bundle is a plain script that calls window.__ModuleLoader__.load(...).
   new Function('window', 'require', bundle)(window, require)
   assert.ok(loaded, 'the bundle registers itself with the module table')
   assert.equal(loaded.id, 'dsh-system-prompt-insertion')
@@ -121,7 +116,6 @@ test('the browser bundle registers a sidebar row and the panel it opens', () => 
   const fake = fakeClientContext()
   module.apply(fake.ctx)
 
-  // Left column row first, then the center-column page it dispatches.
   assert.deepEqual(fake.injected, ['sidebar.panellist', 'main'])
   assert.equal(fake.registered.length, 2)
 
@@ -131,7 +125,6 @@ test('the browser bundle registers a sidebar row and the panel it opens', () => 
   assert.equal(row.options.order, 30)
   assert.equal(typeof row.options.label, 'function')
   assert.equal(row.options.label(), 'dsh-system-prompt-insertion.nav')
-  // The row draws only the glyph; the shell owns the button.
   assert.equal(typeof row.component, 'function')
   const icon = row.component({ size: 18, active: true })
   assert.equal(icon.type, 'svg')
@@ -166,13 +159,11 @@ test('the panel renders its first paint without touching the network', () => {
   const tree = panel({ t: (key) => key })
   assert.ok(tree, 'the component returns an element')
   assert.equal(tree.type, 'div')
-  // The root owns the whole center column and ships its own scoped stylesheet.
   assert.equal(tree.props.className, 'dspi-root')
   const styles = findAll(tree, (node) => node.type === 'style')
   assert.equal(styles.length, 1)
   assert.equal(styles[0].props['data-dsh-system-prompt-insertion'], 'styles')
   assert.match(textOf(styles[0]), /\.dspi-root/)
-  // The loading branch is what a host that never answers shows.
   assert.match(textOf(tree), /loading/)
 })
 
@@ -191,12 +182,10 @@ test('both locale dictionaries are registered with the same keys', () => {
 
 test('the stylesheet paints only with theme tokens', () => {
   const module = loadClient()
-  // A hard-coded colour would survive in light mode and break every skin, so
-  // the panel is not allowed to contain one.
+  // Hard-coded colours would survive in light mode and break skins.
   assert.match(module.PANEL_CSS, /--dsw-alias-label-primary/)
   assert.doesNotMatch(module.PANEL_CSS, /#[0-9a-f]{3,8}\b/i)
   assert.doesNotMatch(module.PANEL_CSS, /\b(?:rgb|hsl)a?\(/i)
-  // The shell's switch geometry, not an invented one.
   assert.match(module.PANEL_CSS, /\.dspi-switch\s*\{[^}]*width: 36px/)
 })
 
@@ -238,15 +227,13 @@ test('a section card keeps placement options inside its select', () => {
   const selects = findAll(card, (node) => node.type === 'select')
   assert.equal(selects.length, 1)
   assert.equal(selects[0].props.value, 'body')
-  // Three real options — a staggered option list would render an empty control.
   assert.deepEqual(
     selects[0].children.map((option) => option.props.value),
     ['head', 'body', 'tail'],
   )
   assert.deepEqual(selects[0].children.map(textOf), ['开头', '中间', '末尾'])
 
-  // The switch is a component child: assert the props it receives, then the
-  // standalone test above covers the button it renders.
+  // The switch is a component child, so assert the props it receives.
   const switches = findAll(card, (node) => node.type === module.Switch)
   assert.equal(switches.length, 1)
   assert.equal(switches[0].props.checked, true)

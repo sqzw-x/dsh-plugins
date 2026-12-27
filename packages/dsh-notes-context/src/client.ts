@@ -1,71 +1,24 @@
 /**
- * `dsh-notes-context` — browser half.
+ * Browser half: renders the plugin's settings card on the official Plugins page.
  *
- * ## Why this module exists at all
- *
- * The host half declares every plugin-owned field as `.volatile()`, which is
- * what admits the row to `settings.describe()` and makes the fields writable.
- * It cannot draw anything: **DSH has no auto-generated settings form.** The host
- * computes an `autoGenerate` flag and publishes a schema, but no
- * `dsh-client-ui-*` bundle reads either. Volatility is a *data* plane
- * (admission + writability), not a UI plane.
- *
- * What renders a bundle's configuration is the official Plugins page's
- * `plugins.bundle.config` seat, and the page only shows a config section for a
- * bundle whose package name is in its configured ledger — which requires some
- * client half to have registered into that seat.
- *
- * ## Nothing third-party here
- *
- * The seat is declared by the shipped `@deepseek-ai/dsh-client-ui-plugin-manager`
- * and the form is built from `@deepseek-ai/dsh-client-ui-primitives`, the
- * harness's own component kit (styled through `--dsw-*` tokens). This half has no
- * dependency on any community aggregate; `react` is the only runtime `require`,
- * served by the page's module table.
- *
- * ## TWO DIFFERENT STRINGS — do not conflate them
- *
- * `dsh-notes-context` is exactly the shape where the identifiers differ (unlike
- * `dshmarket` or `dsh-git-review`, where they coincide and hide the distinction):
- *
- * - {@link ENTRY_ID} `'notes-context'` is the **profile entry id** — the `id:` of
- *   the row in `cordis.patch.yml`, which `describe()` reports as `ns`. It is what
- *   `ctx.configForms.get()` takes.
- * - {@link BUNDLE} `'dsh-notes-context'` is the **npm package name**, which is
- *   what the seat's `key` takes because the page dispatches on
- *   `ledger.bundles.has(openPkg.name)`.
- *
- * Either one wrong fails silently.
- *
- * ## Form shape
- *
- * This follows the deployed convention
- * (`dsh-client-ui-settings-agent-loop/lib/client.js`): a `SettingsFormModel` owns
- * staging, validation and dirty state; `SettingsValueField` renders each row; and
- * `SettingsForm` supplies the save/discard chrome plus the read-only and
- * unavailable messaging. Edits stage locally and commit on Save — which is still
- * no-restart, because the write lands on the live volatile handle.
- *
- * @module dsh-notes-context/client
+ * The seat is keyed by npm package name (`BUNDLE`) while `configForms` takes the
+ * profile entry id (`ENTRY_ID`); mixing them fails silently. React and the
+ * primitives kit load via `require`, so this bundle depends on no client package.
  */
 import type { Context } from '@deepseek-ai/cordis'
 
-/** The profile entry id of the row that owns this plugin's Config. */
+/** Profile entry id of the row that owns this plugin's Config. */
 const ENTRY_ID = 'notes-context'
 
-/** The npm package name the Plugins page dispatches this bundle's seat on. */
+/** npm package name the Plugins page dispatches the seat on. */
 const BUNDLE = 'dsh-notes-context'
 
-/** Locale namespace for this card's own copy. */
+/** Locale namespace for this card's copy. */
 const NS = 'notes-context.client'
 
 /**
- * The fields this card edits.
- *
- * Every one is declared `.volatile()` by the host half: a non-volatile field is
- * excluded from the form and refused by the write path. The base compaction knobs
- * are deliberately absent — the engine reads them by value at mount, so they
- * could not apply live even if they were shown.
+ * Fields this card edits; all are volatile on the host. Base compaction knobs are
+ * omitted because the engine reads them by value at mount.
  */
 const FIELD_IDS = {
   enabled: 'enabled',
@@ -86,17 +39,9 @@ const FIELD_IDS = {
 /** A field id this card knows how to render. */
 type FieldId = keyof typeof FIELD_IDS
 
-/**
- * Fields rendered as an immediate-write `Switch` rather than a staged text row.
- *
- * Booleans are the one control the harness edits immediately: the deployed
- * convention (`dsh-client-ui-settings-general`) wires `Switch.onChange` straight
- * to a write with a busy guard, and never stages them behind the form's Save. A
- * checkbox that needed "Save" would be the odd one out.
- */
+/** Immediate-write toggles, matching the harness convention for `Switch`. */
 const BOOLEAN_FIELDS = new Set<FieldId>(['enabled'])
 
-/** The staged text/number fields, in display order, per group. */
 const GROUPS: ReadonlyArray<{ id: string; fields: readonly FieldId[] }> = [
   { id: 'notebook', fields: ['enabled', 'maxNotebookBytes'] },
   {
@@ -117,15 +62,8 @@ const GROUPS: ReadonlyArray<{ id: string; fields: readonly FieldId[] }> = [
   },
 ]
 
-/** Where a staged field's value lives in the projection store. */
 type Cell = { text: string; overridden: boolean; invalid: boolean }
 
-/**
- * Fields rendered as staged text/number rows.
- *
- * Booleans are excluded: they are edited through an immediate-write `Switch`, so
- * the form model never stages them.
- */
 const TEXT_FIELDS = new Set<FieldId>([
   'rolloverText',
   'staticProvider',
@@ -134,15 +72,7 @@ const TEXT_FIELDS = new Set<FieldId>([
   'historyBoundaryMarker',
 ])
 
-/**
- * Copy for this card, in the two locales the harness ships.
- *
- * Keys mirror the harness convention (`settings.<feature>.*`), and the
- * dictionaries are registered through `ctx.locale.register(NS, { zh, en })` so
- * `ctx.locale.bind(NS)` resolves them against the ACTIVE language — including
- * switching language live, because the bound function reads the active locale at
- * call time.
- */
+/** Copy for this card, registered against the active locale via `ctx.locale`. */
 const zh: Record<string, string> = {
   title: '笔记式上下文压缩',
   description: 'Agent 跨窗口维护一本持久笔记本，窗口滚动本身不产生模型调用。',
@@ -190,7 +120,7 @@ const zh: Record<string, string> = {
   historyBoundaryMarkerHint: '标出压缩/窗口滚动边界的那段文字。',
 }
 
-/** English copy; the fallback locale, so it must carry every key above. */
+/** English copy: the fallback locale, so it must carry every key above. */
 const en: Record<string, string> = {
   title: 'Notes-backed context compression',
   description: 'The agent keeps a durable notebook across context rollovers, so a window boundary costs no model call.',
@@ -241,37 +171,24 @@ const en: Record<string, string> = {
 }
 
 /**
- * Inline copies of the official settings-row text styles.
- *
- * The real values live in the primitives' hashed CSS modules
- * (`settings-form/fields.module.css`), which a third-party bundle cannot import —
- * the client module table ships JavaScript only. These are transcribed so the
- * card's own containers match the harness's rhythm instead of inventing one.
- * The CONTROLS themselves are the official components and keep their own styling.
+ * Official settings-row text styles, transcribed inline: the primitives' hashed
+ * CSS modules are not importable from a third-party bundle.
  */
 const LABEL_STYLE = { fontSize: '13px', fontWeight: 500, lineHeight: 1.5, color: 'var(--dsw-alias-label-primary)' }
 const HINT_STYLE = { fontSize: '12px', lineHeight: 1.5, color: 'var(--dsw-alias-label-tertiary)' }
 
-/** The bound translate function for namespace {@link NS}. */
 type Translate = (key: string) => string
 
-/** The lazy-CJS factory hands `require` to this module as a parameter. */
+/** Provided by the lazy-CJS factory. */
 declare const require: (id: string) => unknown
 
-/**
- * The slice of the React surface this card uses.
- *
- * Declared structurally rather than imported: React is not resolvable from this
- * package at build time, and `require('react')` is served by the page's module
- * table at runtime. This keeps the package free of a React dependency.
- */
+/** Structural React surface; React is served by the page, not imported at build time. */
 interface ReactLike {
   createElement(type: unknown, props?: Record<string, unknown> | null, ...children: unknown[]): unknown
   useMemo<T>(factory: () => T, deps: readonly unknown[]): T
   useSyncExternalStore<T>(subscribe: (onChange: () => void) => () => void, get: () => T): T
 }
 
-/** The official primitives this card builds from. */
 interface PrimitivesLike {
   SettingsForm: unknown
   SettingsValueField: unknown
@@ -281,7 +198,6 @@ interface PrimitivesLike {
   settingsTextField(field: string): unknown
 }
 
-/** The staged-form model surface this card drives. */
 interface FormModelLike {
   bind<S>(project: () => S): { getSnapshot(): S; subscribe(listener: () => void): () => void }
   shell(): {
@@ -299,32 +215,21 @@ interface FormModelLike {
     save(): void
     discard(): void
   }
-  dispose(): void
 }
 
-/**
- * The slice of the locale service this card reads.
- *
- * Declared structurally for the same reason as the rest: the service's own types
- * come from a client package this build does not depend on.
- */
 interface LocaleServiceLike {
-  /** Bind a registered namespace to a translate function that reads the active locale at call time. */
   bind(ns: string): Translate
-  /** Register this namespace's dictionaries. Returns a disposer. */
   register(ns: string, dictionaries: { zh: object; en: object }): () => void
 }
 
-/** The `ConfigForm` the seat hands us, narrowed to what the model needs. */
+/** The slice of the seat's config form this card reads. */
 interface ConfigFormLike {
   getSnapshot(): { status: string; value?: Record<string, unknown>; writable: boolean; revision?: number }
-  subscribe(listener: () => void): () => void
   /** Write one field immediately, bypassing the staged form. */
   set(field: string, value: unknown): Promise<boolean>
-  mutate(ops: readonly { op: 'set'; path: readonly string[]; value: unknown }[], revision?: number): Promise<boolean>
 }
 
-/** Load the official primitives, or `undefined` when this page does not serve them. */
+/** Load the official primitives; `undefined` when the page does not serve them. */
 function loadPrimitives(): PrimitivesLike | undefined {
   try {
     return require('@deepseek-ai/dsh-client-ui-primitives') as PrimitivesLike
@@ -333,7 +238,6 @@ function loadPrimitives(): PrimitivesLike | undefined {
   }
 }
 
-/** The save/discard label set `SettingsForm` requires. */
 function formLabels(t: Translate): Record<string, string> {
   return {
     unavailable: t('unavailable'),
@@ -344,30 +248,19 @@ function formLabels(t: Translate): Record<string, string> {
   }
 }
 
-/**
- * The bundle's configuration card.
- *
- * @param props - the seat's composed props; `view` distinguishes the list
- *   one-liner from the page body, and `form` is injected by {@link apply}.
- * @returns the rendered element.
- */
+/** The bundle's configuration card; `summary` renders the list one-liner. */
 function NotesContextCard(props: { view?: 'summary' | 'page'; form?: ConfigFormLike; t?: Translate }): unknown {
   const react = require('react') as ReactLike
   const primitives = loadPrimitives()
   if (primitives === undefined) return null
 
-  // `t` is `ctx.locale.bind(NS)`: it reads the ACTIVE locale at call time, so a
-  // language switch re-renders correctly instead of freezing whatever language
-  // was active at mount.
+  // Bound `t` reads the active locale at call time, so language switches apply.
   const t = props.t ?? ((key: string): string => key)
   if (props.view === 'summary') return t('description')
 
   const form = props.form
   if (form === undefined) return null
 
-  // One model per mounted card, created once for its lifetime. The reference
-  // implementation (`dsh-client-ui-settings-agent-loop`) builds it in the same
-  // shape: a model over the scope, then a bound projection store to render from.
   const model = react.useMemo(
     () =>
       new primitives.SettingsFormModel(form, [
@@ -413,21 +306,16 @@ function NotesContextCard(props: { view?: 'summary' | 'page'; form?: ConfigFormL
   )
   const actions = model.actions()
   const fields = state as unknown as { writable: boolean }
-  /** Staged cells by field; only the non-boolean fields are present. */
+  /** Staged cells by field (non-boolean fields only). */
   const cells = state as unknown as Record<FieldId, Cell>
-  /** Current host values, used for the immediate-write toggles. */
+  /** Current host values for the immediate-write toggles. */
   const snapshotValues = (form.getSnapshot().value ?? {}) as Record<string, unknown>
 
-  // A long flat list is unreadable, so render the rows under headings that
-  // mirror how the fields are used.
   const group = (id: string, children: unknown[]): unknown =>
     react.createElement(
       'section',
       { key: id, style: { marginTop: '20px' } },
-      // Group heading sits a level BELOW the field labels: the official field
-      // label is 13px/500 in the primary label colour, so the heading drops to
-      // 12px/600 in the secondary colour to read as a section marker rather
-      // than competing with the labels under it.
+      // Smaller and lower-contrast than field labels, so it reads as a section marker.
       react.createElement(
         'h4',
         {
@@ -444,7 +332,6 @@ function NotesContextCard(props: { view?: 'summary' | 'page'; form?: ConfigFormL
       ...children,
     )
 
-  /** A staged row: the harness control, committed by Save. */
   const row = (field: FieldId, numeric: boolean): unknown =>
     react.createElement(primitives.SettingsValueField, {
       id: `notes-context-${field}`,
@@ -462,23 +349,11 @@ function NotesContextCard(props: { view?: 'summary' | 'page'; form?: ConfigFormL
       onReset: () => actions.resetField(FIELD_IDS[field]),
     })
 
-  /**
-   * A boolean row.
-   *
-   * `Switch` writes IMMEDIATELY, following the deployed convention
-   * (`dsh-client-ui-settings-general` wires `Switch.onChange` straight to a
-   * write). Staging a checkbox behind Save would make the two on/off fields
-   * behave unlike every other toggle in the harness.
-   */
   const toggle = (field: FieldId): unknown =>
     react.createElement(
       'div',
       {
         key: field,
-        // Mirrors the official `.field`: flex column, 6px gap, 12px block
-        // padding, and a hairline separator between adjacent fields.
-        // Spacing only: the official row already draws its own hairline
-        // separator (`fields.module.css`), so adding one here would double it.
         style: { display: 'flex', flexDirection: 'column', gap: '6px' },
       },
       react.createElement(primitives.Switch, {
@@ -493,13 +368,7 @@ function NotesContextCard(props: { view?: 'summary' | 'page'; form?: ConfigFormL
       react.createElement('div', { style: HINT_STYLE }, t(`${field}Hint`)),
     )
 
-  /**
-   * A long-text row.
-   *
-   * The harness ships no multi-line control — `SettingsValueField` covers text
-   * and number only — so the rollover template, a multi-line block, gets a
-   * `textarea` that stages into the same Save/Discard flow as the other rows.
-   */
+  /** The harness has no multi-line control, so long text uses a staged `textarea`. */
   const longText = (field: FieldId): unknown =>
     react.createElement(
       'div',
@@ -514,9 +383,6 @@ function NotesContextCard(props: { view?: 'summary' | 'page'; form?: ConfigFormL
         spellCheck: false,
         disabled: !fields.writable,
         value: cells[field].text,
-        // Same skin as the official `.input`, but the harness ships no
-        // multi-line control, so this one is ours. `line-height: 1.5` matches
-        // the official field rhythm and makes a multi-line block readable.
         style: {
           width: '100%',
           boxSizing: 'border-box',
@@ -534,7 +400,6 @@ function NotesContextCard(props: { view?: 'summary' | 'page'; form?: ConfigFormL
       }),
     )
 
-  /** Render one field with the control its type calls for. */
   const fieldRow = (field: FieldId): unknown => {
     if (BOOLEAN_FIELDS.has(field)) return toggle(field)
     if (field === 'rolloverText') return longText(field)
@@ -561,27 +426,15 @@ function NotesContextCard(props: { view?: 'summary' | 'page'; form?: ConfigFormL
   )
 }
 
-/**
- * The slice of the slots registry this module uses.
- *
- * Declared structurally: the slots service's own types ship under a bare-package
- * augment and this package carries no browser-type dependency. `slots.inject`
- * waits for the seat's declaration, so a deployment whose Plugins page never
- * declares it simply never registers — nothing is consulted and nothing throws.
- */
+/** Structural slots service; `inject` waits for the seat declaration, so a missing seat never throws. */
 interface SlotsLike {
   inject(seat: string, contribution: () => () => void): void
   register(options: Record<string, unknown>, component: unknown): () => void
 }
 
-/** Cordis services this half needs. */
 export const inject = ['slots', 'configForms', 'locale']
 
-/**
- * Register this bundle's configuration card onto the official Plugins page.
- *
- * @param ctx - the browser plugin context.
- */
+/** Register this bundle's configuration card on the official Plugins page. */
 export function apply(ctx: Context): void {
   const services = ctx as unknown as {
     configForms?: { get(id: string): ConfigFormLike }
@@ -592,12 +445,10 @@ export function apply(ctx: Context): void {
   const forms = services.configForms
   if (forms === undefined) return
 
-  // The form is addressed by PROFILE ENTRY ID, not by package name.
+  // Addressed by profile entry id, not package name.
   const form = forms.get(ENTRY_ID)
 
-  // Follow the deployed convention: register the dictionaries as an effect,
-  // then bind the namespace ONCE. The bound `t` reads the active locale at call
-  // time, so switching language updates the card without a reload.
+  // Register dictionaries as an effect, then bind once; `t` reads the active locale live.
   const localeService = services.locale
   const t = localeService?.bind(NS)
   if (localeService !== undefined) {

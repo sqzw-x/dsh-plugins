@@ -79,7 +79,7 @@ async function withRoutes(t) {
   t.after(() => rmSync(dir, { recursive: true, force: true }))
 
   const ctx = new Context()
-  // The 0.3.0 prompt registry injects `sessionProjections`; no Session is assembled here.
+  // The prompt registry needs this service; no Session is assembled here.
   new FakePromptProjections(ctx)
   ctx.plugin(SystemPrompt, { personaPrefix: 'PERSONA', includeRuntimeContext: false })
   ctx.plugin(FakeWebServer)
@@ -164,8 +164,7 @@ test('writes require JSON and a same-origin request', async (t) => {
   const wrongType = await call('/dsh-system-prompt-insertion/state', 'POST', undefined, {
     'content-type': 'text/plain',
   })
-  // No body means no content-type header was synthesized; the handler still
-  // refuses a non-JSON write.
+  // No body means no content-type was synthesized; non-JSON writes are still refused.
   assert.equal(wrongType.status, 415)
 
   const crossSite = await call('/dsh-system-prompt-insertion/state', 'POST', emptyState(), {

@@ -1,37 +1,23 @@
 /**
- * dsh-focus-notify — browser half (client plugin bundle).
- *
- * The bundle target is `window.__ModuleLoader__.load`, which is what the
- * Harness page's lazy-CJS module table calls; the wrapper around this module is
- * emitted by `tsdown.config.ts`, exactly like the shipped `ui-*` bundles.
- *
- * This half is only glue: it reads the two host stores, asks the engine
- * (`./engine.ts`) what deserves an alert, and posts it. Everything that can be
- * decided without a browser lives in the engine and is unit-tested there.
+ * Browser half: watches the host stores, feeds the pure alert engine, and posts
+ * notifications. The lazy-CJS wrapper is emitted by `tsdown.config.ts`.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { AlertEngine, type Alert, type AlertConfig, type PendingInteraction } from './engine.ts'
 import { VERSION } from './version.ts'
 
-/** Config key in `localStorage`. */
 const CONFIG_KEY = 'dshFocusNotify.config'
-/** Pre-rename key, read once so existing local settings survive the rename. */
+/** Pre-rename key, read so existing local settings survive the rename. */
 const LEGACY_CONFIG_KEY = 'dshAlerts.config'
 
-/**
- * Internal cadence constants. These are timing details of *how* the plugin
- * binds, not deployment knobs: no host choice depends on their value, so they
- * stay out of `AlertConfig` rather than growing the user-facing surface.
- */
-
-/** Retry cadence for binding the stores the soft `sessions` dependency owns. */
+/** Retry cadence until the stores owned by the soft `sessions` dependency appear. */
 const REBIND_INTERVAL_MS = 1500
 
-/** Grace period before asking for notification permission, so boot is not interrupted. */
+/** Delay the permission prompt so boot is not interrupted. */
 const PERMISSION_PROMPT_DELAY_MS = 3000
 
-/** How long the hidden raise-window iframe stays in the DOM before removal. */
+/** Lifetime of the hidden raise-window iframe. */
 const RAISE_FRAME_LIFETIME_MS = 4000
 
 const DEFAULTS: AlertConfig = {
@@ -41,32 +27,24 @@ const DEFAULTS: AlertConfig = {
   sound: false,
 }
 
-/** The observable store shape this plugin depends on (getSnapshot + subscribe). */
 interface Observable<T> {
   getSnapshot(): T
   subscribe(listener: () => void): () => void
 }
 
-/** Switch the UI to one conversation. */
 type OpenSession = (sessionId: SessionId) => void
 
 /**
- * Where a navigation callable came from; `'none'` means this host cannot switch.
- *
- * `'sessions.open'` is legacy-host support, not a path the shipped SDK offers:
- * `ISessions` is `list` + `retain`/`using` with no `open()`, and its own doc
- * says "navigation belongs to view owners". So on 0.2.0-rc.2 that branch never
- * fires and a click always uses `'uiWorkspace.openSession'`. It stays — with a
- * test — for shells that still expose one.
+ * Navigation callable source; `'none'` means this host cannot switch.
+ * `'sessions.open'` is legacy-host support kept for shells that still expose it.
  */
 type NavigationSource = 'sessions.open' | 'uiWorkspace.openSession' | 'none'
 
-/** Services the plugin reads, all resolved lazily so a bare host cannot throw. */
+/** Services read lazily so a bare host cannot throw. */
 interface HostServices {
   sessionStatus?: Observable<unknown>
   sessionList?: Observable<unknown>
   locale?: { getSnapshot?: () => { active?: string } }
-  openSession?: OpenSession
 }
 
 /** Runtime surface published as `window.__dshFocusNotify`. */
@@ -75,7 +53,6 @@ interface RuntimeApi {
   configure(patch: Partial<AlertConfig> | null | undefined): AlertConfig
   debug(): Record<string, unknown>
   test(kind?: 'attention' | 'done'): string
-  /** Switch to a conversation the way a notification click does. */
   open(sessionId?: SessionId): string
 }
 
@@ -85,45 +62,20 @@ function isObservable(value: unknown): value is Observable<unknown> {
 }
 
 /**
- * The names the status table is published under from DSH 0.2.3 on.
- *
- * Up to 0.2.2 `sessionStatus` was a field of the `uiSession` service. DSH 0.2.3
- * moved it into `@deepseek-ai/dsh-client-ui-session-status`, behind the separate
- * associated service — and a service reaches its consumer as a
- * cordis *traceable* proxy, which rewrites a read of `uiSession.<prop>` into a
- * lookup of the context property `'uiSession.<prop>'`. A fiber that did not
- * declare that lookup in `inject` therefore throws
- * `cannot get property "uiSession.sessionStatus" without inject` just by reading
- * `uiSession.sessionStatus` — which is exactly what the field read below was.
- *
- * `inject` has no optional form, so declaring the new name would strand this
- * plugin on every 0.2.2 host, and the plugin still supports that line. Reading
- * the service by its own name is the unchecked path cordis keeps for optional
- * consumers, and answers with the same table on 0.2.3+. The bundle edge in
- * `dsh.client.inject` makes the package that provides it part of the graph.
- *
- * DSH 0.4 switched associated service keys from `uiSession.sessionStatus` to
- * `uiSession:sessionStatus`. The runtime still accepts the old dot spelling
- * silently, but that compatibility layer is slated for removal, so the new key
- * is tried first and the old one remains as the 0.3 fallback.
+ * Status-table lookup names. 0.2.3 moved `sessionStatus` out of `uiSession`, and
+ * 0.4 renamed its key to `uiSession:sessionStatus`; older spellings stay as
+ * fallbacks. Reading by name avoids an `inject` edge that would strand older hosts.
  */
 const STATUS_SERVICES = ['uiSession:sessionStatus', 'uiSession.sessionStatus'] as const
 
-/**
- * Resolve the status table on either host line.
- *
- * Both reads are guarded: the field read throws on 0.2.3+ (see
- * {@link STATUS_SERVICE}), and no read is meaningful before the provider is
- * active. The engine's only input is this table, so an unresolved lookup is
- * retried rather than treated as a permanent absence.
- */
+/** Resolve the status table across supported host versions. */
 function resolveStatus(ctx: { get(name: string): unknown }): Observable<unknown> | undefined {
   for (const name of STATUS_SERVICES) {
     try {
       const service = ctx.get(name)
       if (isObservable(service)) return service
     } catch {
-      /* an older host without this split spelling falls through */
+      /* older host lacks this spelling */
     }
   }
   try {
@@ -131,33 +83,18 @@ function resolveStatus(ctx: { get(name: string): unknown }): Observable<unknown>
     const legacy = uiSession?.sessionStatus
     if (isObservable(legacy)) return legacy
   } catch {
-    /* 0.2.3+ throws on this read; the service above is the table */
+    /* 0.2.3+ throws on this read */
   }
   return undefined
 }
 
 /**
- * Services the plugin must wait for before it applies.
- *
- * Only `uiSession` is required: every supported host installs it, and waiting
- * for it costs nothing — the status table and the session list are polled until
- * they answer. The status table moved out of it in 0.2.3; its new name is read
- * without an `inject` edge (see `STATUS_SERVICE`), which is what lets one build
- * serve both lines.
- *
- * `uiWorkspace` — the navigation owner a notification click needs — is
- * deliberately *not* listed: this half is supposed to keep working on a host
- * that lacks it (an older shell, a bare page), and `ctx.get()` reads a service
- * without the inject requirement anyway. `resolveNavigation()` reports which one
- * a click actually found. The module-level edge that gets the bundle loaded is
- * `dsh.client.inject` in package.json.
+ * Only `uiSession` is required; status, list and navigation services are read
+ * lazily so the same build keeps working on older or bare hosts.
  */
 export const inject = ['uiSession']
 
-/**
- * Client plugin body. Everything it creates is released by the returned
- * cleanup, so unloading the plugin leaves no subscription, listener or timer.
- */
+/** Mount the plugin; the returned cleanup releases every listener and timer. */
 export function apply(ctx: Context): () => void {
   const scope = ctx as unknown as {
     get(name: string): unknown
@@ -182,16 +119,8 @@ function start(ctx: { get(name: string): unknown }): () => void {
   let engine: AlertEngine
 
   /**
-   * Resolve the host service that switches conversations, and where it came from.
-   *
-   * Two candidates, in the order the host is expected to publish them:
-   * `sessions.open` (older bridges that bolted navigation onto the session
-   * service) and `uiWorkspace.openSession` (the shipped navigation owner).
-   *
-   * Both are **prototype methods on service instances**, so the resolved
-   * callable is bound to its instance. Handing out a detached method loses its
-   * receiver: `uiWorkspace.openSession` then throws on `this.replaceMain(...)`,
-   * which is exactly how a click on a notification used to navigate nowhere.
+   * Resolve the host's navigation callable. Both candidates are service methods,
+   * so they are bound to their instance to keep their receiver.
    */
   function resolveNavigation(): { source: NavigationSource; open?: OpenSession } {
     try {
@@ -207,19 +136,12 @@ function start(ctx: { get(name: string): unknown }): () => void {
         }
       }
     } catch {
-      /* a host that publishes neither simply cannot navigate */
+      /* this host cannot navigate */
     }
     return { source: 'none' }
   }
 
-  /**
-   * The status table, resolved once and then reused.
-   *
-   * Only a successful lookup is cached: while the provider is still activating
-   * the retry loop must be able to find it. Caching matters on 0.2.3+, where the
-   * fallback field read throws — without it every retry tick would build and
-   * discard an exception for the lifetime of the page.
-   */
+  /** Cache only successful lookups so the retry loop can still find a late provider. */
   let statusTable: Observable<unknown> | undefined
   const statusSource = (): Observable<unknown> | undefined => (statusTable ??= resolveStatus(ctx))
 
@@ -230,11 +152,10 @@ function start(ctx: { get(name: string): unknown }): () => void {
       sessionStatus: statusSource(),
       sessionList: sessions?.list as Observable<unknown> | undefined,
       locale: locale ?? undefined,
-      openSession: resolveNavigation().open,
     }
   }
 
-  /** Whether this window has keyboard focus; a host without the API counts as focused. */
+  /** A host without `document.hasFocus` counts as focused. */
   const windowHasFocus = (): boolean => (typeof document.hasFocus === 'function' ? document.hasFocus() : true)
 
   const resolvedLanguage = (): 'zh' | 'en' => {
@@ -251,31 +172,24 @@ function start(ctx: { get(name: string): unknown }): () => void {
     language: resolvedLanguage,
   })
 
-  // ── delivery ────────────────────────────────────────────────────────────
-  /** Posted notifications still on screen, with the conversation each one is about. */
+  /** Posted notifications still on screen. */
   const live: Array<{ alert: Alert; notification: Notification }> = []
-  /**
-   * Pending removals of the raise-window iframes. A raise is a side effect, so
-   * its timer belongs to the plugin's lifetime: without this the handle is lost
-   * and teardown leaves the timeout queued.
-   */
+  /** Pending raise-frame removal timers, cleared on teardown. */
   const frameTimers = new Set<number>()
   const counters = { attention: 0, done: 0, clicked: 0, failed: 0, dismissed: 0 }
 
   const isDesktopShell = (): boolean => location.protocol === 'dsh-app:'
 
   /**
-   * Bring the OS window forward. A browser tab answers to `window.focus()`; the
-   * Electron shell does not, so the desktop rides the app's own `dsh://open`
-   * deep link through a hidden iframe (subframe navigation is not caught by the
-   * shell's will-navigate handler). Must run inside the click's user gesture,
-   * which a notification click carries.
+   * Bring the OS window forward. Browser tabs use `window.focus()`; the desktop
+   * shell needs its own `dsh://open` deep link via a hidden iframe (subframe
+   * navigation bypasses its will-navigate handler), inside the click's user gesture.
    */
   function raiseWindow(): void {
     try {
       window.focus()
     } catch {
-      /* focus is best effort */
+      /* best effort */
     }
     if (!isDesktopShell()) return
     try {
@@ -291,17 +205,13 @@ function start(ctx: { get(name: string): unknown }): () => void {
       }, RAISE_FRAME_LIFETIME_MS)
       frameTimers.add(timer)
     } catch {
-      /* a failed raise must never break the click */
+      /* never break the click */
     }
   }
 
   /**
-   * Switch to the conversation an alert is about — the other half of a click.
-   *
-   * The service is resolved per call (the host may publish it after this plugin
-   * binds) and a failure is *reported*, not swallowed: a click that brings the
-   * window forward without switching the conversation is a bug, and a silent
-   * `catch` is what let it hide. `debug().counters.failed` counts these.
+   * Switch to the alert's conversation. The service is resolved per call because
+   * the host may publish it after bind, and failures are reported, not swallowed.
    */
   function openSession(sessionId: SessionId): boolean {
     const { source, open } = resolveNavigation()
@@ -341,10 +251,9 @@ function start(ctx: { get(name: string): unknown }): () => void {
       try {
         notification.close()
       } catch {
-        /* already gone */
+        /* already closed */
       }
-      // Coming back through the notification reads the conversation too: anything
-      // still on screen for it (an older tag, a race with the click) goes away.
+      // Any residual notification for this conversation is now stale.
       dismissSession(alert.sessionId)
     }
     notification.onclose = () => {
@@ -360,13 +269,8 @@ function start(ctx: { get(name: string): unknown }): () => void {
   }
 
   /**
-   * Close the notification of a conversation you have just returned to.
-   *
-   * An alert exists to pull you into a conversation you are not looking at, so it
-   * has done its job the moment that conversation is back on screen — whether you
-   * switched to it by hand or arrived through the notification's own click. This
-   * is also the only way to clear it on macOS, where toasts stay in the
-   * Notification Center until they are explicitly closed.
+   * Close notifications once their conversation is back on screen. Also the only
+   * way to clear them on macOS, where toasts stay in Notification Center.
    */
   function dismissSession(sessionId: SessionId): void {
     for (const entry of [...live]) {
@@ -374,7 +278,7 @@ function start(ctx: { get(name: string): unknown }): () => void {
       try {
         entry.notification.close()
       } catch {
-        /* already gone */
+        /* already closed */
       }
       const index = live.indexOf(entry)
       if (index >= 0) live.splice(index, 1)
@@ -382,7 +286,7 @@ function start(ctx: { get(name: string): unknown }): () => void {
     }
   }
 
-  /** Reading a conversation is what retires its alert; a blurred window reads nothing. */
+  /** Reading a conversation retires its alert; a blurred window reads nothing. */
   function dismissCurrent(): void {
     if (disposed || !windowHasFocus()) return
     const current = engine.currentSessionId()
@@ -397,11 +301,10 @@ function start(ctx: { get(name: string): unknown }): () => void {
     try {
       window.dispatchEvent(new CustomEvent('dsh-focus-notify:alert', { detail: alert }))
     } catch {
-      /* the event is a convenience, not a contract */
+      /* best-effort event */
     }
   }
 
-  // ── binding ─────────────────────────────────────────────────────────────
   let statusSub: (() => void) | null = null
   let listSub: (() => void) | null = null
 
@@ -422,8 +325,7 @@ function start(ctx: { get(name: string): unknown }): () => void {
       const store = resolved.sessionList
       const sync = (): void => {
         engine.onList(store.getSnapshot() as never)
-        // Switching conversations is the manual way back to one: the moment the
-        // one you return to becomes the one on screen, its alert is spent.
+        // Manually switching back to a conversation retires its alert.
         dismissCurrent()
       }
       listSub = store.subscribe(sync)
@@ -432,12 +334,12 @@ function start(ctx: { get(name: string): unknown }): () => void {
     }
   }
 
-  /** Losing focus is what makes the on-screen conversation's wait eligible. */
+  /** Losing focus makes the on-screen conversation's wait eligible. */
   const onAway = (): void => {
     if (!disposed) deliver(engine.replay())
   }
 
-  /** Regaining focus (or the page coming back) is the manual way back. */
+  /** Regaining focus or visibility is the manual way back. */
   const onBack = (): void => {
     if (!disposed) dismissCurrent()
   }
@@ -453,19 +355,17 @@ function start(ctx: { get(name: string): unknown }): () => void {
       if (!('Notification' in window)) return
       if (Notification.permission === 'default') void Notification.requestPermission().catch(() => undefined)
     } catch {
-      /* a denied or unsupported channel stays silent */
+      /* denied or unsupported stays silent */
     }
   }
 
   bind()
-  // The uiSession / sessions entries may activate after this one; retry cheaply
-  // instead of gating activation on them.
+  // Stores may activate after this plugin; retry cheaply instead of gating activation.
   const retry = window.setInterval(bind, REBIND_INTERVAL_MS)
   disposers.push(() => window.clearInterval(retry))
 
   window.addEventListener('blur', onAway)
-  // `focus` is the window's own event and fires in every engine; the document
-  // listener is the fallback for hosts that only report visibility.
+  // visibilitychange covers hosts that report only visibility.
   window.addEventListener('focus', onBack)
   document.addEventListener('visibilitychange', onAway)
   document.addEventListener('visibilitychange', onBack)
@@ -486,7 +386,6 @@ function start(ctx: { get(name: string): unknown }): () => void {
     frameTimers.clear()
   })
 
-  // ── runtime API ─────────────────────────────────────────────────────────
   const api: RuntimeApi = {
     version: VERSION,
     configure(patch) {
@@ -495,7 +394,6 @@ function start(ctx: { get(name: string): unknown }): () => void {
       return { ...config }
     },
     debug() {
-      const resolved = services()
       return {
         version: VERSION,
         bound: { sessionStatus: !!statusSub, sessionList: !!listSub },
@@ -503,8 +401,7 @@ function start(ctx: { get(name: string): unknown }): () => void {
         focused: windowHasFocus(),
         language: resolvedLanguage(),
         desktopShell: isDesktopShell(),
-        // Which host service a notification click would navigate through:
-        // `'none'` explains a click that raises the window but switches nothing.
+        // Which navigation source a notification click would use.
         navigation: resolveNavigation().source,
         config: { ...config },
         counters: { ...counters },
@@ -530,7 +427,7 @@ function start(ctx: { get(name: string): unknown }): () => void {
       try {
         dispose()
       } catch {
-        /* teardown must not throw */
+        /* teardown is best effort */
       }
     }
     if ((window as unknown as { __dshFocusNotify?: RuntimeApi }).__dshFocusNotify === api) {
@@ -540,23 +437,20 @@ function start(ctx: { get(name: string): unknown }): () => void {
   }
 }
 
-// ── config ────────────────────────────────────────────────────────────────
 function readConfig(): AlertConfig {
   const stored: Partial<AlertConfig> = {}
   try {
     const raw = window.localStorage?.getItem(CONFIG_KEY) ?? window.localStorage?.getItem(LEGACY_CONFIG_KEY)
     if (raw) Object.assign(stored, JSON.parse(raw) as Partial<AlertConfig>)
   } catch {
-    /* corrupt or unavailable storage falls back to defaults */
+    /* corrupt or unavailable storage uses defaults */
   }
   return { ...DEFAULTS, ...sanitize(stored) }
 }
 
 function sanitize(patch: Partial<AlertConfig> | null | undefined): Partial<AlertConfig> {
   const clean: Partial<AlertConfig> = {}
-  // The public `configure()` surface is reachable by hand, and `readConfig()`
-  // feeds it whatever `JSON.parse` returned — which can be a scalar or `null`
-  // for a corrupt entry, even though the parameter type says otherwise.
+  // `configure()` is callable by hand and storage JSON can be a scalar or null.
   if (typeof patch !== 'object' || patch === null) return clean
   if (typeof patch.enabled === 'boolean') clean.enabled = patch.enabled
   if (typeof patch.ignoreSubagent === 'boolean') clean.ignoreSubagent = patch.ignoreSubagent
@@ -582,7 +476,6 @@ function permission(): string {
   }
 }
 
-// ── optional chime ────────────────────────────────────────────────────────
 let audioContext: AudioContext | null = null
 
 function unlockAudio(): void {
@@ -592,7 +485,7 @@ function unlockAudio(): void {
     audioContext ??= new Ctor()
     if (audioContext.state === 'suspended') void audioContext.resume().catch(() => undefined)
   } catch {
-    /* no audio is not an error */
+    /* audio is optional */
   }
 }
 
@@ -615,9 +508,6 @@ function chime(kind: Alert['kind']): void {
       oscillator.stop(at + 0.2)
     })
   } catch {
-    /* a silent chime never breaks an alert */
+    /* never break an alert */
   }
 }
-
-/** Re-exported for the type-only consumers of this bundle. */
-export type { Alert, AlertConfig, PendingInteraction }

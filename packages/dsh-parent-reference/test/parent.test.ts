@@ -1,7 +1,4 @@
-/**
- * Parent-relative completion: pure query resolution, filesystem listing, and
- * integration as the real host `ctx.fileReferences` provider.
- */
+/** Parent-relative completion: query resolution, filesystem listing, and host-provider integration. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'

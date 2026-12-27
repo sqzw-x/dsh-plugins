@@ -1,19 +1,10 @@
 /**
- * Live smoke test for the dsh-lan-link gateway: run the gateway against the
- * harness process that is serving this machine right now, and assert what a
- * device on the LAN would actually get.
+ * Live gateway smoke test against the running harness. It starts only the
+ * gateway (safe to run at any time) and reads the launch token from `--token`,
+ * `DSH_LAN_LINK`, or the newest lan-link.txt.
  *
- * The script starts nothing but the gateway itself (it does not install the
- * plugin), so it is safe to run at any time; it binds the requested port for a
- * few seconds and releases it afterwards. It needs a live harness and its
- * launch token, taken from `--token`, then from the `DSH_LAN_LINK` shell
- * variable, then from the newest lan-link.txt it can find (the file is opt-in
- * now: the Web settings page shows the same links).
- *
- * Usage:
- *   node scripts/live-smoke.ts
- *   node scripts/live-smoke.ts --host 192.168.0.2 --port 3081
- *   node scripts/live-smoke.ts --harness-port 50908 --token <launch token>
+ * Usage: node scripts/live-smoke.ts [--host 192.168.0.2] [--port 3081]
+ *   [--harness-port 50908] [--token <launch token>]
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { homedir, networkInterfaces } from 'node:os'
@@ -50,11 +41,7 @@ function firstLanAddress() {
   return '127.0.0.1'
 }
 
-/**
- * The link file to trust: an explicit `--file`, else the newest one this home
- * holds. Since a profile owns its own file, several may exist at once; the
- * freshest one belongs to the process that is still writing it.
- */
+/** The link file to trust: explicit `--file`, else the newest across the home and profiles. */
 function newestLinkFile(explicit) {
   const home = harnessHome()
   if (explicit !== undefined) return join(home, explicit)

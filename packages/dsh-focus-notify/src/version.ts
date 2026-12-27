@@ -1,7 +1,2 @@
-/**
- * Single source of truth for the version reported by `window.__dshFocusNotify`.
- *
- * `test/manifest.test.ts` asserts it matches package.json, so a release cannot
- * drift from what the page reports.
- */
+/** Version reported by `window.__dshFocusNotify`; the manifest test keeps it in sync. */
 export const VERSION = '0.3.4'

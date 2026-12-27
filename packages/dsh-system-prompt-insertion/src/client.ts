@@ -1,84 +1,21 @@
 /**
- * `dsh-system-prompt-insertion` — browser half.
- *
- * ## What this module is
- *
- * A sidebar panel for the user-owned text the host half registers as sections —
- * not a settings page. The shell's own panel family works through two seats that
- * this module fills together:
- *
- * - `sidebar.panellist` gives us a row in the left column (the rail the Plugins,
- *   Schedules, Market and Context entries live in). The shell owns the button,
- *   the label, the tooltip, the active highlight and the collapsed rail; all we
- *   draw is the glyph, at the size and selection state it asks for.
- * - `main` renders the panel body once the row with the same id is selected.
- *   Reserving `conversation` is not our business: any other key receives no
- *   Session binding, so this page works with no session open.
- *
- * Both registrations go through `ctx.slots.inject`, which fires only after the
- * owning shell entry declares the seat, so load order between this package and
- * the shell does not matter.
- *
- * It is loaded as a lazy-CJS factory (`window.__ModuleLoader__.load`) whose id
- * is the package name; `react` comes from the page's module table, and NOTHING
- * else is imported — no harness client package, no component kit. The panel
- * therefore cannot break when an internal client API moves, and it is
- * theme-consistent through `--dsw-alias-*` tokens rather than by copying host
- * components.
- *
- * ## Shape of the page
- *
- * One column, top to bottom: heading, preview, section editor. The preview
- * comes first because it is the outcome the editor exists to shape. Save,
- * discard and Add section live at the end of the editor rather than in a pinned
- * footer, so the whole page scrolls as one document. The preview sits above
- * instead of beside the editor: at a 960px content width two columns forced the
- * prompt text into a third of the window, and the list of assembled sections
- * was clipped. A single column keeps every control at the width the shell gives
- * its own pages.
- *
- * The panel borrows the shell's visual grammar deliberately: a 960px content
- * column behind responsive gutters, 20px/500 page title, 0.5px hairline
- * borders, pill-shaped primary actions, the theme's switch geometry (36×20),
- * focus rings from `--dsw-focus-ring-*`, and hover fills from
- * `--dsw-alias-interactive-*`. Nothing hard-codes a colour: the stylesheet
- * below only reads theme tokens, so light, dark and skin themes all follow.
- *
- * ## Data flow
- *
- * The panel reads and writes the same JSON API the host half serves
- * (`/dsh-system-prompt-insertion/state`, `/preview`). Edits stage locally, so a
- * half-typed rule never reaches a running session; Save commits the whole
- * document at once. The master switch is the exception: it applies immediately,
- * because the preview must agree with the control. Preview calls the host's
- * real `assemble()`+`renderPrompt()`, which is why it can honestly list the
- * host's own sections and flag our text as hidden under a complete-prompt
- * preset. Entry, Save and switch changes refresh it automatically; the refresh
- * control beside its heading covers prompt changes made by other plugins.
- *
- * @module dsh-system-prompt-insertion/client
+ * `dsh-system-prompt-insertion` — browser half: a sidebar panel (not a settings
+ * page) that fills `sidebar.panellist` and `main` through `ctx.slots.inject` so
+ * load order against the shell does not matter. Loaded as a lazy-CJS factory whose
+ * id is the package name; it requires only `react` and styles exclusively with
+ * `--dsw-*` tokens. Edits stage locally until Save, except the master switch,
+ * which applies immediately so the preview agrees with the control.
  */
 
-/** Locale namespace owned by this panel. */
 const NS = 'dsh-system-prompt-insertion'
 
 /** URL prefix served by the host half (kept in sync with `routes.ts`). */
 const API = '/dsh-system-prompt-insertion'
 
-/**
- * The one panel id shared by the sidebar row and the `main` occupant.
- *
- * The shell projects the row's label and dispatches `main` by this exact key, so
- * both registrations read it instead of repeating a literal.
- */
+/** Shared by the sidebar row and its `main` occupant. */
 const PANEL_ID = 'system-prompt-insertion'
 
-/**
- * Position among the shell's global panel rows.
- *
- * Shipped rows sit at 0 (Plugins), 10 (Schedules) and 20 (Context); 30 keeps
- * this entry after them without claiming a shipped slot.
- */
+/** After the shell's shipped panel rows (0 Plugins, 10 Schedules, 20 Context). */
 const PANEL_ORDER = 30
 
 /** Placement bands, mirroring the host's `POSITIONS`. */
@@ -86,7 +23,7 @@ const POSITIONS = ['head', 'body', 'tail'] as const
 
 type Position = (typeof POSITIONS)[number]
 
-/** One stored section, mirroring the host's `SectionSpec`. */
+/** Mirrors the host's `SectionSpec`. */
 interface SectionSpec {
   id: string
   title: string
@@ -97,14 +34,13 @@ interface SectionSpec {
   interpolate: boolean
 }
 
-/** The stored document, mirroring the host's `LayerState`. */
+/** Mirrors the host's `LayerState`. */
 interface LayerState {
   version: 1
   enabled: boolean
   sections: SectionSpec[]
 }
 
-/** The `/state` payload. */
 interface StatePayload {
   state: LayerState
   path: string
@@ -114,7 +50,6 @@ interface StatePayload {
   registered: string[]
 }
 
-/** One warning from the preview. */
 interface PreviewWarning {
   code: string
   sectionId?: string
@@ -122,7 +57,6 @@ interface PreviewWarning {
   message: string
 }
 
-/** One assembled section from the preview. */
 interface PreviewSection {
   name: string
   index: number
@@ -132,7 +66,6 @@ interface PreviewSection {
   text: string
 }
 
-/** The `/preview` payload. */
 interface PreviewResult {
   rendered: string
   bytes: number
@@ -143,7 +76,6 @@ interface PreviewResult {
   renderError?: string
 }
 
-/** The lazy-CJS factory hands `require` to this module as a parameter. */
 declare const require: (id: string) => unknown
 
 /** The slice of React used here (declared structurally: React is not a build dep). */
@@ -157,15 +89,11 @@ interface ReactLike {
   useRef<T>(initial: T): { current: T }
 }
 
-/** What a panel slot hands its occupant for the icon seat. */
 interface PanelIconProps {
-  /** Requested square edge in pixels. */
   size: number
-  /** Whether this panel is the one selected in the main column. */
   active: boolean
 }
 
-/** The client services this half needs. */
 interface ClientContext {
   effect(factory: () => (() => void) | void, label?: string): unknown
   locale: {
@@ -362,7 +290,6 @@ function warningText(t: (key: string) => string, warning: PreviewWarning): strin
   return format(template, { ...(warning.params ?? {}), message: warning.message })
 }
 
-/** Fill `{name}` placeholders in a locale string. */
 function format(template: string, values: Record<string, string | number>): string {
   return template.replace(/\{([a-z][a-z0-9]*)\}/gi, (match, key: string) => String(values[key] ?? match))
 }
@@ -375,7 +302,6 @@ function byteLength(text: string): number {
   return new TextEncoder().encode(text).length
 }
 
-/** The hint for one placement band. */
 function placementHint(t: (key: string) => string, position: Position): string {
   return position === 'head'
     ? t('positionHintHead')
@@ -384,7 +310,6 @@ function placementHint(t: (key: string) => string, position: Position): string {
       : t('positionHintTail')
 }
 
-/** Human-facing state of the backing file. */
 function originLabel(t: (key: string) => string, origin: StatePayload['origin']): string {
   if (origin === 'file') return t('originFile')
   if (origin === 'memory') return t('originMemory')
@@ -392,7 +317,6 @@ function originLabel(t: (key: string) => string, origin: StatePayload['origin'])
   return t('originMissing')
 }
 
-/** Localize one API error envelope. */
 function errorText(body: Record<string, unknown>, fallback: string): string {
   const field = body.error
   if (typeof field === 'string' && field !== '') return `${fallback}: ${field}`
@@ -404,7 +328,6 @@ function errorText(body: Record<string, unknown>, fallback: string): string {
   return fallback
 }
 
-/** Build the panel payload from one `/state` response body. */
 function payloadFrom(body: Record<string, unknown>, fallbackOrigin: StatePayload['origin']): StatePayload {
   return {
     state: body.state as LayerState,
@@ -433,19 +356,14 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
   }
 }
 
-/** Make a fresh section id that satisfies the host's `SECTION_ID` pattern. */
+/** Make a fresh section id satisfying the host's `SECTION_ID` pattern. */
 function newId(): string {
   return `s-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 }
 
 /**
- * The panel stylesheet.
- *
- * One scoped block instead of dozens of inline style objects: hover, focus,
- * `:disabled` and media-query states cannot be expressed inline, and every
- * global panel is judged against the shell's own pages. Every colour comes from
- * a `--dsw-*` token (the accompanying test refuses literals), so a theme or a
- * skin changes the panel without touching it.
+ * Scoped panel stylesheet. Every colour comes from a `--dsw-*` token (a test
+ * rejects literals), so themes and skins change the panel without touching it.
  */
 export const PANEL_CSS = `
 .dspi-root {
@@ -867,14 +785,7 @@ export const PANEL_CSS = `
 /** Glyphs the panel draws itself; the shell only owns the sidebar row icon. */
 type GlyphName = 'up' | 'down' | 'trash' | 'warning' | 'check' | 'close' | 'copy' | 'sections' | 'refresh'
 
-/**
- * One 16×16 stroke glyph.
- *
- * @param h - React's createElement.
- * @param name - which path set to draw.
- * @param size - rendered square edge.
- * @returns the SVG element.
- */
+/** One square stroke glyph. */
 function glyph(h: ReactLike['createElement'], name: GlyphName, size = 14): unknown {
   const svg = (children: unknown[]): unknown =>
     h(
@@ -922,16 +833,8 @@ function glyph(h: ReactLike['createElement'], name: GlyphName, size = 14): unkno
 }
 
 /**
- * The sidebar row's glyph.
- *
- * The shell draws the row box, the label, the tooltip and the collapsed rail,
- * then asks this component for a `size`-square, `currentColor` glyph; `active`
- * is the shell's selection state and the shell already paints it, so the glyph
- * stays decorative. `data-dsh-panel-entry` marks the only DOM this plugin owns
- * inside that row, which is how skins and diagnostics identify the entry.
- *
- * @param props - the shell's icon share: square edge and selection state.
- * @returns the decorative section-list glyph.
+ * The sidebar row's decorative glyph. The shell draws the row box, label and
+ * selection highlight; `data-dsh-panel-entry` marks the DOM we own in that row.
  */
 function PanelIcon(props: PanelIconProps): unknown {
   const React = require('react') as ReactLike
@@ -955,7 +858,6 @@ function PanelIcon(props: PanelIconProps): unknown {
   )
 }
 
-/** The shell's switch geometry, drawn from theme tokens. */
 function Switch(props: {
   checked: boolean
   label: string
@@ -981,7 +883,6 @@ function Switch(props: {
   )
 }
 
-/** One section editor card. */
 function SectionCard(props: {
   section: SectionSpec
   index: number
@@ -1134,7 +1035,6 @@ function SectionCard(props: {
   )
 }
 
-/** The section list, including its empty state. */
 function SectionList(props: {
   sections: SectionSpec[]
   justAdded: string | undefined
@@ -1192,7 +1092,6 @@ function SectionList(props: {
   )
 }
 
-/** The assembled-prompt preview, shown above the editor. */
 export function PreviewPanel(props: {
   preview: PreviewResult | undefined
   previewing: boolean
@@ -1380,7 +1279,6 @@ export function PreviewPanel(props: {
   )
 }
 
-/** The sidebar panel body. */
 function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
   const React = require('react') as ReactLike
   const h = React.createElement
@@ -1470,8 +1368,7 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
         setSaving(false)
         if (body.ok === true) {
           adopt(payloadFrom(body, 'memory'))
-          // The preview is the saved document by definition; refresh it rather
-          // than leave stale text beside freshly saved sections.
+          // The preview reflects the saved document; refresh it after a save.
           runPreview()
           return
         }
@@ -1484,11 +1381,8 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
   }, [adopt, draft, runPreview, saving, t])
 
   /**
-   * Apply the master switch at once instead of staging it.
-   *
-   * The switch controls what the host registers, so a staged toggle would leave
-   * the preview disagreeing with the control until Save. Only the saved
-   * document's `enabled` field is sent; unsaved section edits stay staged.
+   * Apply the master switch immediately so the preview agrees with the control;
+   * only `enabled` is sent and unsaved section edits stay staged.
    */
   const toggleEnabled = React.useCallback(
     (next: boolean) => {
@@ -1524,12 +1418,11 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
     [draft, payload, runPreview, saving, t],
   )
 
-  // Cmd/Ctrl+S saves the staged document, like every other editor on the desktop.
   React.useEffect(() => {
     if (!dirty) return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 's') return
-      // A shell dialog owns the keyboard while it is open; do not save behind it.
+      // A shell dialog owns the keyboard while open; do not save behind it.
       if (document.querySelector('[role="dialog"], [role="alertdialog"]') !== null) return
       event.preventDefault()
       save()
@@ -1723,7 +1616,6 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
         )
       : null,
 
-    // The preview comes first: it is the outcome the editor exists to shape.
     h(
       'section',
       { className: 'dspi-section dspi-section--preview' },
@@ -1812,14 +1704,8 @@ function PromptInsertionPanel(props: { t?: (key: string) => string }): unknown {
 export const inject = ['slots', 'locale'] as const
 
 /**
- * Register this package's sidebar row and main-column panel.
- *
- * The two seats are declared by shell plugins, so each registration is wrapped
- * in `ctx.slots.inject`: the callback runs only after the owning entry declares
- * the seat, and a shell that cannot serve the seats leaves the panel simply
- * absent instead of failing boot.
- *
- * @param ctx - the client context carrying `slots` and `locale`.
+ * Register the sidebar row and main panel. Each goes through `ctx.slots.inject`,
+ * so a shell without those seats leaves the panel absent instead of failing boot.
  */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-system-prompt-insertion: dictionaries')
@@ -1832,8 +1718,7 @@ export function apply(ctx: ClientContext): void {
           name: 'sidebar.panellist',
           id: PANEL_ID,
           order: PANEL_ORDER,
-          // The shell re-reads this thunk on every projection, so the row follows
-          // the active locale without re-registering.
+          // Re-read per projection so the row follows the active locale.
           label: () => t('nav'),
         },
         PanelIcon,
@@ -1858,4 +1743,4 @@ export function apply(ctx: ClientContext): void {
   }, 'dsh-system-prompt-insertion: sidebar panel')
 }
 
-export { PromptInsertionPanel, PanelIcon, SectionCard, SectionList, Switch, NS, PANEL_ID, PANEL_ORDER, POSITIONS }
+export { SectionCard, SectionList, Switch }

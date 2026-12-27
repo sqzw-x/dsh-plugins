@@ -1,4 +1,4 @@
-// Temporary diagnostic: dump the exact outgoing request shape to stderr.
+// Diagnostic plugin: dump outgoing LLM requests to stderr.
 export const name = 'dump-request'
 export const inject = ['llm']
 

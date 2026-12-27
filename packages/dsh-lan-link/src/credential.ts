@@ -1,56 +1,27 @@
 /**
- * How this process obtains an authenticated URL for an arbitrary authority.
- *
- * ## Why this is not one call
- *
- * The harness mints one random launch token per process and prints it once at
- * startup. Two host APIs have exposed it:
- *
- *  - `connection.authenticatedUrl(base)`, a method of the Connection service
- *    (DSH 0.2.0-rc.2 … 0.2.2).
- *  - `webserver/entry-url`, a Cordis event the web app emits with a base URL and
- *    an entry list; the authentication-token plugin appends the launch-token URL
- *    to that list. DSH 0.2.3 moved the token there and left the Connection
- *    service with no URL accessor at all.
- *
- * A plugin that only knows the first form silently does nothing on the second
- * (its guard is a `typeof` check, so there is not even an error to read). This
- * module asks for BOTH, in that order, and emits the event itself when nothing
- * was captured passively — the emit is synchronous, so the answer arrives in the
- * same tick and load order between this plugin and the token plugin stops
- * mattering.
- *
- * @module dsh-lan-link/credential
+ * Obtains an authenticated URL for an authority. DSH ≤ 0.2.2 exposes
+ * `connection.authenticatedUrl`; DSH 0.2.3+ publishes the launch token through
+ * the synchronous `webserver/entry-url` event instead. Both are supported.
  */
 
-/** The slice of the host context this module reads. */
 export interface CredentialContext {
   get?(name: string): unknown
   on?(event: string, listener: (...args: unknown[]) => void): unknown
   emit?(service: unknown, event: string, ...args: unknown[]): unknown
 }
 
-/** One entry a `webserver/entry-url` listener appended. */
 export interface EntryUrl {
   label?: string
   url?: string
   open?: boolean
 }
 
-/** The logging surface this module needs. */
 interface CredentialLogger {
   warn(message: string): void
 }
 
-/** The query parameter the harness accepts as a launch token. */
 const TOKEN_QUERY = 'token'
 
-/**
- * Pull the launch token out of a URL that carries one.
- * @param value - absolute or relative URL.
- * @param base - base used to resolve a relative URL.
- * @returns the token, or undefined.
- */
 function tokenOf(value: unknown, base: string): string | undefined {
   if (typeof value !== 'string' || value === '') return undefined
   try {
@@ -61,29 +32,17 @@ function tokenOf(value: unknown, base: string): string | undefined {
   }
 }
 
-/**
- * Resolves the authenticated form of one authority, whatever this harness
- * version offers.
- */
 export class CredentialResolver {
   private readonly ctx: CredentialContext
   private readonly logger: CredentialLogger
   private token: string | undefined
   private legacy: ((base: string) => string | undefined) | undefined | 'absent'
 
-  /**
-   * @param ctx - host context carrying `connection`, `webServer`, `on`, `emit`.
-   * @param logger - diagnostics; nothing here throws upward.
-   */
   constructor(ctx: CredentialContext, logger: CredentialLogger) {
     this.ctx = ctx
     this.logger = logger
   }
 
-  /**
-   * Capture tokens the harness advertises on its own, when the host allows
-   * listening to events. Optional: the resolver also emits the event itself.
-   */
   start(): void {
     if (typeof this.ctx.on !== 'function') return
     try {
@@ -97,12 +56,6 @@ export class CredentialResolver {
     }
   }
 
-  /**
-   * The authenticated form of an authority, or undefined while no token is
-   * available yet (the harness publishes one only after it starts serving).
-   * @param base - e.g. `http://192.168.0.2:56300`.
-   * @returns the same authority with the session token attached.
-   */
   authenticatedUrl(base: string): string | undefined {
     const legacy = this.legacyUrl()
     if (legacy !== undefined) return legacy(base)
@@ -118,12 +71,10 @@ export class CredentialResolver {
     }
   }
 
-  /** Whether this process has a token (or the legacy accessor) at all. */
   available(): boolean {
     return this.legacyUrl() !== undefined || this.token !== undefined
   }
 
-  /** The legacy accessor, resolved once. */
   private legacyUrl(): ((base: string) => string | undefined) | undefined {
     if (this.legacy !== undefined) return this.legacy === 'absent' ? undefined : this.legacy
     const connection = this.ctx.get?.('connection') as { authenticatedUrl?: unknown } | undefined
@@ -131,9 +82,8 @@ export class CredentialResolver {
       this.legacy = 'absent'
       return undefined
     }
-    // Keep the receiver: the real service reads its own state (`this`), and a
-    // detached call would throw where the catch below turns it into a silent
-    // 'no token', which is the failure mode this module exists to end.
+    // Keep the receiver: the real service reads `this`, and a detached call would
+    // throw into the catch below and look like "no token".
     const call = (base: string): string | undefined => {
       try {
         const value = (connection.authenticatedUrl as (input: string) => unknown).call(connection, base)
@@ -146,12 +96,6 @@ export class CredentialResolver {
     return call
   }
 
-  /**
-   * Ask the harness for one authenticated URL by emitting its own entry-url
-   * event, then keep the token it hands back.
-   * @param base - a loopback authority of the running web server.
-   * @returns the token, or undefined when no listener supplied one.
-   */
   private discover(base: string): string | undefined {
     const webServer = this.ctx.get?.('webServer')
     if (webServer === undefined || typeof this.ctx.emit !== 'function') return undefined
@@ -167,12 +111,6 @@ export class CredentialResolver {
     return token
   }
 
-  /**
-   * Find the first launch token among appended entries.
-   * @param entries - whatever the listeners appended.
-   * @param base - base used to resolve a relative URL.
-   * @returns the token, or undefined.
-   */
   private scan(entries: unknown, base: string): string | undefined {
     if (!Array.isArray(entries)) return undefined
     for (const entry of entries) {

@@ -15,13 +15,7 @@ function tick() {
   return new Promise((resolve) => setTimeout(resolve, 30))
 }
 
-/**
- * Mount the real prompt registry plus the service it injects.
- *
- * DSH 0.3.0's registry waits for `sessionProjections` before it activates; the
- * assemblies here never carry a Session, so the toolkit's in-memory double is
- * enough (see `FakePromptProjections`).
- */
+/** Mount the real prompt registry plus the FakePromptProjections double it waits on. */
 async function mountPrompt(ctx, config = {}) {
   new FakePromptProjections(ctx)
   ctx.plugin(SystemPrompt, { includeRuntimeContext: false, ...config })
@@ -42,10 +36,7 @@ function section(overrides) {
   }
 }
 
-/**
- * A host with the real prompt registry mounted and the plugin applied through a
- * disposable child fiber, so the file watcher is torn down with the test.
- */
+/** Real prompt registry with the plugin applied through a disposable child fiber. */
 async function withHost(t, sections) {
   const dir = mkdtempSync(join(tmpdir(), 'system-prompt-insertion-'))
   const file = join(dir, 'state.json')
@@ -80,7 +71,7 @@ test('a tail section renders after every host section', async (t) => {
   assert.ok(rendered.endsWith('ANSWER-IN-CHINESE'), rendered)
   const names = assembly.sections.map((entry) => entry.name)
   assert.equal(names.at(-1), 'user:system-prompt-insertion:s-abcdef')
-  // The deployment persona suffix (10200) is the host's own last section.
+  // Deployment persona suffix (10200) is the host's own last section.
   const order = assembly.sections.findIndex((entry) => entry.name === 'deployment:persona-suffix')
   assert.ok(order >= 0)
   assert.equal(names.indexOf('user:system-prompt-insertion:s-abcdef'), names.length - 1)
@@ -131,7 +122,7 @@ test('an edited body reaches the next assembly without a remount', async (t) => 
 test('an explicit order overrides the band', async (t) => {
   const { assemble } = await withHost(t, [section({ position: 'head', order: 10400, text: 'EXPLICIT-ORDER' })])
   const { assembly } = await assemble()
-  // Registered at 10400: after the persona suffix (10200), before our own tail band.
+  // Registered at 10400: after the persona suffix (10200), before our tail band.
   const names = assembly.sections.map((entry) => entry.name)
   assert.ok(names.indexOf('deployment:persona-suffix') < names.indexOf('user:system-prompt-insertion:s-abcdef'))
 })
@@ -189,8 +180,7 @@ test('preview warns about an unknown variable under interpolation', async (t) =>
   const registrar = new SectionRegistrar(ctx, store, ctx.logger)
   registrar.sync()
 
-  // The registrar reads the real file, so its state has the section; the preview
-  // assembles through the real registry, where {{nope}} is unknown.
+  // The registrar reads the real file; the preview assembles through the registry, where {{nope}} is unknown.
   const preview = await buildPreview({ ctx, store, registrar, maxSectionBytes: 8192 })
   assert.ok(preview.warnings.some((warning) => warning.code === 'unknown-variable' || warning.code === 'render-error'))
 })
@@ -210,8 +200,7 @@ test('a scope-less preview substitutes per-agent variables instead of failing', 
   )
 
   const ctx = new Context()
-  // The deployment persona references {{model}}, which only the agent loop
-  // registers — exactly the scope-less situation the preview has to survive.
+  // The persona references {{model}}, which only the agent loop registers.
   await mountPrompt(ctx, { personaPrefix: 'powered by {{model}}' })
 
   const store = new PromptStore({ path: file, logger: ctx.logger })

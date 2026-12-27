@@ -1,72 +1,49 @@
-/**
- * The data model this plugin persists.
- *
- * ## One source of truth
- *
- * Everything the model sees comes from one JSON file
- * (`$DSH_HOME/system-prompt-insertion.json`). The profile row's `config` only carries
- * deployment-level switches (master switch, file override, soft size cap) — never
- * prompt text — so there is exactly one place a section can be edited, and the
- * Web editor and a hand-edited file cannot disagree.
- *
- * @module dsh-system-prompt-insertion/types
- */
+/** Persisted data model; one JSON file is the single source of truth for prompt text. */
 
-/** Where a section lands inside the assembled system prompt. */
 export const POSITIONS = ['head', 'body', 'tail'] as const
 
-/** A placement band, resolved to a concrete `order` at registration time. */
+/** A placement band; resolved to an `order` at registration time. */
 export type Position = (typeof POSITIONS)[number]
 
-/** One user-owned prompt section. */
 export interface SectionSpec {
-  /** Stable identifier; also part of the registered section name. */
+  /** Stable id; also part of the registered section name. */
   id: string
-  /** Short label shown by the editor and in diagnostics. */
   title: string
-  /** The text contributed to the system prompt. */
   text: string
-  /** Placement band; ignored when {@link order} is set. */
+  /** Placement band; ignored when `order` is set. */
   position: Position
-  /** Explicit `order` override, or `null` to follow {@link position}. */
+  /** Explicit order override, or `null` to follow `position`. */
   order: number | null
-  /** Whether this section is contributed at all. */
   enabled: boolean
-  /** Whether `{{variable}}` references resolve (false keeps the text literal). */
+  /** Whether `{{variable}}` references resolve; false keeps the text literal. */
   interpolate: boolean
 }
 
-/** The whole persisted state. */
 export interface LayerState {
-  /** Store format version; bumped only with a migration. */
+  /** Bumped only with a migration. */
   version: 1
-  /** Plugin-wide kill switch, editable from the UI. */
   enabled: boolean
-  /** Sections in editor order; the array order breaks ties inside one band. */
+  /** Editor order; array order breaks ties inside one band. */
   sections: SectionSpec[]
 }
 
-/** A section id: lowercase alphanumerics and dashes, long enough to be unique. */
 export const SECTION_ID: RegExp = /^[a-z0-9][a-z0-9-]{5,39}$/
 
-/** Section-name prefix; also how the preview tells our sections apart. */
+/** Registered section-name prefix; also how the preview identifies ours. */
 export const SECTION_PREFIX: string = 'user:system-prompt-insertion:'
 
-/** Upper bound on a stored section text, in UTF-8 bytes. */
+/** Max stored section text, in UTF-8 bytes. */
 export const MAX_TEXT_BYTES: number = 256 * 1024
 
-/** Upper bound on stored sections; the editor warns instead of silently dropping. */
+/** Max stored sections; the editor warns instead of silently dropping. */
 export const MAX_SECTIONS: number = 32
 
-/** Longest accepted section title. */
-export const MAX_TITLE_LENGTH = 80
+const MAX_TITLE_LENGTH = 80
 
-/** The empty state a fresh install starts from. */
 export function emptyState(): LayerState {
   return { version: 1, enabled: true, sections: [] }
 }
 
-/** Thrown when a state document cannot be accepted. */
 export class StateValidationError extends Error {
   readonly path: string
 
@@ -116,17 +93,7 @@ function readId(value: unknown, path: string): string {
   return id
 }
 
-/**
- * Validate and normalize one stored state document.
- *
- * Unknown keys inside a section are rejected rather than dropped: a section whose
- * field was renamed by a future version must fail loudly instead of silently
- * losing configuration.
- *
- * @param input - the parsed JSON value.
- * @returns a fresh, fully normalized state.
- * @throws StateValidationError when the document is not acceptable.
- */
+/** Validate and normalize a stored state document, rejecting unknown section fields. */
 export function normalizeState(input: unknown): LayerState {
   if (!isRecord(input)) fail('', 'state must be a JSON object')
   const version = input.version ?? 1

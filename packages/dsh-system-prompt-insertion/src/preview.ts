@@ -1,28 +1,14 @@
 /**
- * The preview: what the model would actually receive, and what is wrong with it.
- *
- * The preview is produced by calling the real `ctx.systemPrompt.assemble()` —
- * never by concatenating our own text — so it shows the host's sections, their
- * real orders and the final rendered string. Two honesty constraints follow from
- * that and are reported rather than papered over:
- *
- *  - Assembly without an agent scope only sees the GLOBAL layer, so a tool
- *    section contributed per preset does not appear and `tools` is usually empty.
- *    The list is still the truth about placement, which is what the editor is for.
- *  - A preset that mounts `dsh-persona` with `complete: true` restores a single
- *    section as the whole prompt. Our sections are registered but not rendered;
- *    the preview reports them as hidden instead of showing text that will not be
- *    sent.
- *
- * @module dsh-system-prompt-insertion/preview
+ * Preview built from the real `ctx.systemPrompt.assemble()` and `renderPrompt()`,
+ * not from concatenating our own text. A scope-less assembly sees only the global
+ * layer; a complete-prompt preset hides our sections, which the preview reports.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import { renderPrompt, type PromptAssembly } from '@deepseek-ai/dsh-system-prompt'
-import { SECTION_PREFIX, type LayerState, type SectionSpec } from './types.ts'
+import { SECTION_PREFIX, type LayerState } from './types.ts'
 import type { SectionRegistrar } from './register.ts'
 import type { PromptStore } from './store.ts'
 
-/** One warning the editor shows above the preview. */
 export interface PreviewWarning {
   /** Stable machine code the client localizes. */
   code:
@@ -34,49 +20,36 @@ export interface PreviewWarning {
     | 'store-error'
     | 'render-error'
     | 'preview-partial'
-  /** The section the warning is about, when it is about one. */
   sectionId?: string
-  /** Values the client interpolates into its own localized copy. */
+  /** Values interpolated into localized copy. */
   params?: Record<string, string | number>
-  /** English fallback for a client that does not know this code. */
+  /** English fallback for unknown codes. */
   message: string
 }
 
-/** One section of the assembled prompt. */
 export interface PreviewSection {
-  /** Registry name. */
   name: string
-  /** Zero-based position in the rendered prompt. */
   index: number
-  /** The order this plugin registered the section at, when it is ours. */
+  /** Order this plugin registered the section at, when ours. */
   order?: number
-  /** UTF-8 size of the resolved text. */
   bytes: number
-  /** Whether this section came from this plugin. */
   ours: boolean
-  /** The resolved (probably interpolated) text. */
   text: string
 }
 
-/** Everything the preview panel renders. */
 export interface PreviewResult {
-  /** The rendered system prompt, or `''` when rendering failed. */
+  /** The rendered system prompt, or '' when rendering failed. */
   rendered: string
-  /** UTF-8 size of {@link rendered}. */
   bytes: number
-  /** The assembly's sections in canonical order. */
   sections: PreviewSection[]
-  /** Variables the loop registered for this assembly. */
   variables: string[]
-  /** Warnings derived from the state and the assembly. */
   warnings: PreviewWarning[]
-  /** Whether an effective complete-prompt section owns the assembly. */
+  /** Whether a complete-prompt section owns the assembly. */
   complete: boolean
   /** Why rendering failed, when it did. */
   renderError?: string
 }
 
-/** The subset of host services the preview needs. */
 export interface PreviewHost {
   ctx: Context
   store: PromptStore
@@ -84,18 +57,15 @@ export interface PreviewHost {
   maxSectionBytes: number
 }
 
-/** Normalize a line for duplicate detection: trimmed, whitespace collapsed. */
 function normalizeLine(line: string): string {
   return line.trim().replace(/\s+/g, ' ')
 }
 
-/** Lines long enough that a repeat is a real repetition rather than boilerplate. */
 const DUPLICATE_LINE_FLOOR = 30
 
-/** Complete `{{name}}` references, mirroring the registry's own grammar. */
+/** Complete `{{name}}` references, mirroring the registry's grammar. */
 const VARIABLE_REFERENCE = /\{\{([^{}]*)\}\}/g
 
-/** Lines of one text, indexed for duplicate detection. */
 function longLines(text: string): string[] {
   const lines: string[] = []
   for (const raw of text.split('\n')) {
@@ -105,7 +75,6 @@ function longLines(text: string): string[] {
   return lines
 }
 
-/** Warnings that depend only on the stored state. */
 function stateWarnings(state: LayerState, maxSectionBytes: number): PreviewWarning[] {
   const warnings: PreviewWarning[] = []
   for (const section of state.sections) {
@@ -130,7 +99,6 @@ function stateWarnings(state: LayerState, maxSectionBytes: number): PreviewWarni
   return warnings
 }
 
-/** Warnings that compare our text with the rest of the assembled prompt. */
 function duplicateWarnings(state: LayerState, assembly: PromptAssembly): PreviewWarning[] {
   const foreign = new Map<string, string>()
   for (const section of assembly.sections) {
@@ -160,7 +128,6 @@ function duplicateWarnings(state: LayerState, assembly: PromptAssembly): Preview
   return warnings
 }
 
-/** Variables a section references, in first-seen order. */
 function referencedVariables(text: string): string[] {
   const names: string[] = []
   for (const match of text.matchAll(VARIABLE_REFERENCE)) {
@@ -170,7 +137,6 @@ function referencedVariables(text: string): string[] {
   return names
 }
 
-/** Warnings about `{{...}}` references that would fail rendering. */
 function variableWarnings(state: LayerState, assembly: PromptAssembly): PreviewWarning[] {
   const warnings: PreviewWarning[] = []
   const known = new Set(Object.keys(assembly.variables))
@@ -189,18 +155,7 @@ function variableWarnings(state: LayerState, assembly: PromptAssembly): PreviewW
   return warnings
 }
 
-/**
- * Render one assembly the way the harness would, except that a reference with no
- * value stays visible as `{{name}}` instead of throwing.
- *
- * A scope-less assembly legitimately has no `{{model}}`: the loop registers that
- * variable per agent. The preview must still show the prompt, so the missing fact
- * is displayed rather than crashing the panel; {@link buildPreview} reports the
- * substitution separately.
- *
- * @param assembly - the assembled prompt.
- * @returns the rendered text, plus the names left unresolved.
- */
+/** Render like the harness but leave unresolved references literal. */
 function renderTolerant(assembly: PromptAssembly): { text: string; unresolved: string[] } {
   const unresolved = new Set<string>()
   const variables = assembly.variables
@@ -223,12 +178,6 @@ function renderTolerant(assembly: PromptAssembly): { text: string; unresolved: s
   return { text: parts.join('\n\n'), unresolved: [...unresolved] }
 }
 
-/**
- * Build the preview for the current state.
- *
- * @param host - the store, registrar, host context and soft size cap.
- * @returns the assembled prompt, its sections, and every warning.
- */
 export async function buildPreview(host: PreviewHost): Promise<PreviewResult> {
   const state = host.store.current()
   const assembly = await host.ctx.systemPrompt.assemble({})
@@ -249,8 +198,7 @@ export async function buildPreview(host: PreviewHost): Promise<PreviewResult> {
     }
   })
 
-  // A complete-prompt preset restores ONE section; anything else we planned is
-  // registered but unreachable, which is worth saying out loud.
+  // A complete-prompt preset restores one foreign section; ours are unreachable.
   const complete = sections.length === 1 && !sections[0]?.ours
   if (complete) {
     warnings.push({
@@ -281,9 +229,8 @@ export async function buildPreview(host: PreviewHost): Promise<PreviewResult> {
     renderPrompt(assembly)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    // A failure that names one of OUR sections is a real problem the user can
-    // fix; anything else is the scope-less assembly missing a per-agent variable,
-    // which a real session defines.
+    // Failures naming one of our sections are actionable; anything else is the
+    // scope-less assembly missing a per-agent variable.
     if (message.includes(SECTION_PREFIX)) {
       renderError = message
       warnings.push({ code: 'render-error', message })

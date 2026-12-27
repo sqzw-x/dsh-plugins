@@ -1,14 +1,8 @@
-/**
- * Unit tests for the rules. The engine is DOM-free, so these run against plain
- * data and assert the decision table directly:
- *
- *   非当前会话 → 任何时候都弹；当前会话 → 只有失焦才弹；子代理 → 永不弹。
- */
+/** Engine unit tests: non-current alerts anytime, current only after blur, subagents never. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AlertEngine } from '../lib/engine.js'
 
-/** Build an engine over mutable host state. */
 function makeEngine(options = {}) {
   const state = {
     focused: options.focused ?? true,
@@ -32,7 +26,6 @@ function makeEngine(options = {}) {
   return { engine, state }
 }
 
-/** A session-list snapshot in the shape `sessions.list` publishes. */
 function listSnapshot(rows) {
   return { ids: Object.keys(rows), byId: rows }
 }
@@ -43,7 +36,6 @@ const current = (title) => row(title, { retainedBy: { mainView: 1 } })
 const wait = (key, kind = 'approval', sessionId = 's-other') => ({ key, kind, sessionId })
 const status = (entries) => new Map(Object.entries(entries))
 
-/** Seed the engine with one quiet snapshot, the way binding does. */
 function seed(engine, sessions = ['s-current', 's-other', 's-sub']) {
   engine.onStatus(
     status(
@@ -152,7 +144,6 @@ test('同一次完成的两个视图只提醒一次（合并窗口）', () => {
   seed(engine)
   engine.onStatus(status({ 's-other': { running: true, pendingInteraction: undefined } }))
   assert.equal(engine.onStatus(status({ 's-other': { running: false, pendingInteraction: undefined } })).length, 1)
-  // 同一个时间窗内第二条“完成”是同一个事件的另一个视图
   state.now += 50
   engine.onStatus(status({ 's-other': { running: true, pendingInteraction: undefined } }))
   assert.equal(engine.onStatus(status({ 's-other': { running: false, pendingInteraction: undefined } })).length, 0)
@@ -161,7 +152,6 @@ test('同一次完成的两个视图只提醒一次（合并窗口）', () => {
 test('绑定时的既有状态只做基线，不补弹历史', () => {
   const { engine } = makeEngine({ focused: false })
   engine.onList(listSnapshot({ 's-other': row('别的对话') }))
-  // 第一条快照里就带着等待：属于既有状态
   const seeded = engine.onStatus(status({ 's-other': { running: true, pendingInteraction: wait('approval:old') } }))
   assert.deepEqual(seeded, [])
   assert.deepEqual(engine.replay(), [], '基线里的等待也不该被失焦补弹')
@@ -177,7 +167,6 @@ test('空快照不算基线', () => {
   assert.deepEqual(engine.onStatus(status({})), [])
   assert.equal(engine.ready, false)
   engine.onList(listSnapshot({ 's-other': row('别的对话') }))
-  // 第一条“有会话”的快照才是基线
   assert.deepEqual(
     engine.onStatus(status({ 's-other': { running: true, pendingInteraction: wait('approval:first') } })),
     [],
@@ -241,7 +230,6 @@ test('主视图释放会话后，这个会话重新开始提醒（不再被当�
 
 test('已有的当前会话还带着 mainView 时不被抢走（与上游 publishMain 一致）', () => {
   const { engine } = makeEngine({ focused: true })
-  // s-b 先成为当前会话，且它排在 s-c 前面
   engine.onList(listSnapshot({ 's-b': current('B') }))
   assert.equal(engine.currentSessionId(), 's-b')
   // 两行都带 mainView：上游保留已有的那个，字面“取第一行 / 取最后一行”都会误判

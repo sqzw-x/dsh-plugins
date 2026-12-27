@@ -1,10 +1,5 @@
-/**
- * dsh-lan-link tests — the publisher must never throw, must wait for a bound
- * port, must write once per real change (port or address set), and must stay
- * owner-only.
- *
- * Run: node --test test/lan-link.test.ts
- */
+/** Publisher tests: never throws, waits for a bound port, writes once per change,
+ * and keeps files owner-only. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
@@ -75,14 +70,7 @@ async function waitForFile(file, budgetMs = 3000) {
   }
 }
 
-/**
- * Read a file until it contains `needle`.
- *
- * The publisher writes the launch links first and appends the gateway section
- * only after its loopback self-check finishes, so waiting for the file alone
- * races the second write on a slow runner. Returns the matching snapshot, or
- * `undefined` when the budget runs out.
- */
+/** Read until `needle` appears; the gateway section lands after the initial links. */
 async function waitForText(file, needle, budgetMs = 5000) {
   const until = Date.now() + budgetMs
   for (;;) {
@@ -248,13 +236,12 @@ test('gateway: starts on the requested interface, publishes its link first, and 
     const registered = []
     const ctx = fakeContext({
       webServer: { port: upstreamPort },
-      // Mimics the real service: appends the launch token to any authority.
+      // Real service shape: appends the launch token to any authority.
       connection: { authenticatedUrl: (base) => `${base.replace(/\/$/, '')}/?token=fake-token` },
       shellEnv: { register: (entry) => registered.push(entry) },
     })
     try {
-      // The production shape: every interface, with the allow list narrowing
-      // admission to the range the owner controls (here: this machine only).
+      // Production shape: every interface, allow list narrows admission to loopback.
       apply(ctx, {
         writeFile: true,
         intervalMs: 20,
@@ -267,8 +254,7 @@ test('gateway: starts on the requested interface, publishes its link first, and 
         },
       })
 
-      // The listener is published first and the session exchange settles just
-      // after, so wait for the settled line rather than for the section itself.
+      // Wait for the settled line; the listener publishes before the session settles.
       const text = await waitForText(file, 'session minted')
       assert.ok(text !== undefined, 'the gateway section is written once its self-check finishes')
       assert.ok(text.includes('# LAN gateway'), 'the gateway section is labelled')
@@ -377,8 +363,7 @@ test("deletes its own file on shutdown, and leaves another process's alone", asy
 test('takes its token from the entry-url event when the connection service has none', async () => {
   await withHarnessHome(async (home) => {
     const file = join(home, 'lan-link.txt')
-    // DSH 0.2.3+: the Connection service has no URL accessor at all; the token
-    // arrives only through the event the web app emits.
+    // DSH 0.2.3+ has no connection accessor; the token arrives via webserver/entry-url.
     const emit = (service, event, base, entries) => {
       if (event !== 'webserver/entry-url') return
       entries.push({ label: 'dsh web', url: `${String(base).replace(/\/$/, '')}/?token=entry-token` })
@@ -423,8 +408,7 @@ test('uses a token captured from a passive entry-url listener', async () => {
 test('calls the connection accessor with its receiver', async () => {
   await withHarnessHome(async (home) => {
     const file = join(home, 'lan-link.txt')
-    // A method that reads `this`, like the real service: a detached call would
-    // throw and be swallowed into "no token".
+    // Reads `this` like the real service; a detached call would be swallowed as "no token".
     const connection = {
       token: 'receiver-token',
       authenticatedUrl(base) {

@@ -1,14 +1,5 @@
-/**
- * dsh-lan-link gateway tests — the gateway must present the host identity
- * upstream (Host/Origin/cookie), inject the two head scripts into documents
- * only, leave every other response byte-identical, hold the session itself
- * (so devices need no token), re-mint it when the harness rejects it, refuse
- * clients outside the allow list, tunnel WebSocket upgrades with the
- * handshake intact, and survive a device that resets its tunnel instead of
- * closing it.
- *
- * Run: node --test test/gateway.test.ts
- */
+/** Gateway tests: upstream identity, script injection, byte-exact passthrough,
+ * session minting/re-minting, allow list, WebSocket tunnel, and reset survival. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
@@ -33,12 +24,7 @@ const RESET_FIXTURE = fileURLToPath(new URL('./fixtures/upgrade-reset.ts', impor
 /** Cookie the fake harness mints and then expects back on every request. */
 const SESSION_COOKIE = 'dsh-auth-test=SESSION'
 
-/**
- * Start a fake harness web server.
- * @param handler - `(req, res, seen)` request handler.
- * @param onUpgrade - optional `(req, socket, head, seen)` upgrade handler.
- * @returns `{ port, origin, seen, requests, close }`.
- */
+/** Start a fake harness web server. */
 async function startUpstream(handler, onUpgrade) {
   const seen = { requests: [] }
   const sockets = new Set()
@@ -90,14 +76,7 @@ async function startGateway(upstream, options = {}) {
   return { gateway, base: `http://127.0.0.1:${String(port)}` }
 }
 
-/**
- * Raw node HTTP GET: returns the exact wire bytes, so a test can prove the
- * gateway did not re-encode a body that fetch() would silently decompress.
- * @param origin - parsed origin URL to dial.
- * @param path - request path.
- * @param headers - extra request headers.
- * @returns `{ status, headers, body }`.
- */
+/** Raw HTTP GET returning exact wire bytes, so re-encoding or decompression is visible. */
 function rawGet(origin, path, headers = {}) {
   return new Promise((resolve, reject) => {
     const request = http.request({ host: origin.hostname, port: origin.port, path, headers }, (response) => {
@@ -281,8 +260,7 @@ test('a rejected session is re-minted once and the request retried', async () =>
   })
   const { gateway, base } = await startGateway(upstream)
   try {
-    // No explicit refreshCookie(): the first request comes back 401, the
-    // gateway mints the session itself and replays the request.
+    // Let the gateway mint the session on the first 401 and replay the request.
     const response = await fetch(`${base}/`, { headers: { accept: 'text/html' } })
     assert.equal(response.status, 200, 'the retried request succeeds')
     assert.equal(minted, 1, 'the session was minted exactly once')
@@ -410,11 +388,7 @@ test('WebSocket upgrades tunnel with the handshake and the host identity intact'
 })
 
 test('a device that resets its tunnel does not take the host down', async () => {
-  // Node removes its own socket error listener before emitting 'upgrade', so a
-  // gateway that does not listen on the upgraded socket turns the device's
-  // ECONNRESET into an uncaught error event — and in the harness host an
-  // uncaught exception is fatal for the whole process. That failure kills
-  // whatever process observes it, so the scenario runs in this fixture.
+  // The reset surfaces as an uncaught socket error, fatal to the host; run it out of process.
   const child = spawn(process.execPath, [RESET_FIXTURE], { stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = ''
   let stderr = ''

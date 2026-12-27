@@ -1,80 +1,44 @@
 /**
- * The notification rules, as pure logic.
- *
- * This module owns everything that can be decided without a browser: which
- * events exist, which of them deserve an alert, and what that alert says. The
- * client half (`./client.ts`) only feeds it snapshots and posts what it returns,
- * which keeps the interesting behaviour unit-testable without a DOM.
- *
- * The rules, in full:
- *
- *   1. Every event is delivered by the same path. A pending interaction
- *      (approval / plan review / question) and a finished reply differ only in
- *      their copy.
- *   2. The conversation on screen alerts **only once its window loses focus**.
- *      An alert withheld by that rule is not lost: it stays queued and is
- *      replayed when the window loses focus, as long as the wait is still open.
- *   3. Every other conversation alerts **at any time**, focused or not.
- *   4. Subagent sessions never alert.
- *
- * One deliberate asymmetry: an *unfocused* window cannot tell whether you are
- * reading the conversation or working somewhere else, so the third rule wins —
- * background conversations always alert. Only the conversation you actually
- * have on screen is treated as "already seen".
+ * Pure notification rules: which session events alert and what they say.
+ * On-screen conversations alert only after the window loses focus; background
+ * conversations alert at any time; subagent sessions never alert.
  */
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 
-/** Two collapsed views of the same thing: something needs you, or something finished. */
 export type AlertKind = 'attention' | 'done'
 
-/** One notification to post. */
 export interface Alert {
   kind: AlertKind
   sessionId: SessionId
-  /** Notification title, e.g. `DSH · 需要你`. */
   title: string
-  /** Notification body, e.g. `重构登录流程 · 审批请求`. */
   body: string
   /** One tag per conversation, so a newer event replaces the older notification. */
   tag: string
 }
 
-/** User-facing switches. */
 export interface AlertConfig {
-  /** Master switch; off means the engine watches but never returns an alert. */
   enabled: boolean
-  /** Background subagent sessions never alert. */
   ignoreSubagent: boolean
-  /** Copy language. */
   language: 'auto' | 'zh' | 'en'
-  /** Optional WebAudio chime on top of the system notification. */
   sound: boolean
 }
 
-/** Everything the engine needs from its host. */
 export interface EngineDeps {
-  /** Live config (read on every decision, so a switch applies immediately). */
   config(): AlertConfig
-  /** Whether this window currently has keyboard focus. */
   focused(): boolean
-  /** Whether the platform would actually show a notification right now. */
   canNotify(): boolean
-  /** Copy language, already resolved to a shipped dictionary. */
   language(): 'zh' | 'en'
-  /** Injectable clock, for tests. */
   now?(): number
 }
 
-/** A pending interaction as the session store exposes it. */
 export interface PendingInteraction {
   readonly key: string
   readonly kind: string
   readonly sessionId: SessionId
 }
 
-/** What `debug()` reports. */
 export interface EngineSnapshot {
   currentSession: SessionId | null
   trackedSessions: SessionId[]
@@ -110,15 +74,10 @@ const COPY = {
   },
 } as const
 
-/** Two host views of the same completion can land in one tick; collapse them. */
+/** Collapse the two host views of the same completion landing in one tick. */
 const DONE_COALESCE_MS = 300
 
-/**
- * Derives alerts from the two host stores.
- *
- * Feed it `onList()` and `onStatus()` snapshots, post what they return, and call
- * `replay()` when the window loses focus.
- */
+/** Derives alerts from the session-list and session-status stores. */
 export class AlertEngine {
   private readonly statuses = new Map<SessionId, { running: boolean; pendingKey: string | null }>()
   private readonly pending = new Map<SessionId, PendingInteraction>()
@@ -126,32 +85,30 @@ export class AlertEngine {
   private readonly lastDone = new Map<SessionId, number>()
   private readonly labels = new Map<SessionId, string>()
   private readonly subagents = new Set<SessionId>()
-  /** Session ids from the last list snapshot, so a subagent record is only dropped
-   *  once neither snapshot mentions it any more. */
+  /** Session ids in the last list snapshot; subagent records survive until both stores drop them. */
   private listIds = new Set<SessionId>()
   private currentId: SessionId | null = null
   private seeded = false
 
   constructor(private readonly deps: EngineDeps) {}
 
-  /** The conversation the UI currently has open, derived from `mainView` retention. */
+  /** The conversation the UI currently has open. */
   currentSessionId(): SessionId | null {
     return this.currentId
   }
 
-  /** The complete rule set — the only place a delivery decision is made. */
+  /** Whether the rules allow an alert for this session. */
   allows(sessionId: SessionId): boolean {
     const config = this.deps.config()
     if (!config.enabled) return false
     if (!this.deps.canNotify()) return false
     if (config.ignoreSubagent && this.subagents.has(sessionId)) return false
-    // The conversation on screen is treated as read the moment the window has
-    // focus; every other conversation is news whenever it happens.
+    // The on-screen conversation is treated as read while the window has focus.
     if (this.currentId !== null && sessionId === this.currentId) return !this.deps.focused()
     return true
   }
 
-  /** Ingest a session-list snapshot: labels, subagent rows, the session on screen. */
+  /** Ingest a session-list snapshot: labels, subagent rows, and the session on screen. */
   onList(state: SessionListState | undefined | null): void {
     if (!state?.byId) return
     const rows = Object.entries(state.byId) as Array<[SessionId, SessionSummary | undefined]>
@@ -167,38 +124,23 @@ export class AlertEngine {
       this.labels.set(sid, summary.displayTitle || summary.title || String(sid))
       if (summary.origin === 'subagent') this.subagents.add(sid)
       else this.subagents.delete(sid)
-      // `mainView` is the retention source the conversation view holds; on
-      // hosts where the list used to carry a `current` field this is the only
-      // remaining signal for "the conversation on screen".
+      // `mainView` retention marks the conversation on screen.
       if ((summary.retainedBy?.mainView ?? 0) > 0) {
         if (firstMain === null) firstMain = sid
         if (sid === this.currentId) held = sid
       }
     }
-    // The three rules upstream `publishMain` applies, as far as a list snapshot
-    // can express them:
-    //   1. keep the session we already have while its row still holds `mainView`;
-    //   2. otherwise the FIRST row with a live `mainView` retention;
-    //   3. otherwise nothing is on screen.
-    // (This used to be a running assignment, which stuck to the last match and
-    // never let go — hence both the fallback and the clear-to-null.)
-    //
-    // The one place this cannot match upstream exactly is a held session whose
-    // row is absent from this snapshot: upstream asks the retention store, which
-    // can still hold a scope without a row, while a snapshot is all we see. The
-    // engine therefore treats "no row" as "not on screen" — the same answer it
-    // gives for a session the view has released, which is the case that matters
-    // here. Keeping an absent id instead would restore the stickiness this fixes.
+    // Mirror upstream `publishMain`: keep the current session while its row still
+    // retains `mainView`, otherwise take the first retained row, otherwise none.
+    // An absent row counts as not on screen.
     this.currentId = held ?? firstMain
     this.listIds = ids
     for (const sid of [...this.labels.keys()]) if (!ids.has(sid)) this.labels.delete(sid)
   }
 
   /**
-   * Ingest a session-status snapshot and return the alerts it produced.
-   *
-   * The first non-empty snapshot only establishes baselines: a page reload must
-   * not replay alerts for state that already existed.
+   * Ingest a session-status snapshot and return new alerts. The first non-empty
+   * snapshot only establishes a baseline, so a reload never replays old state.
    */
   onStatus(snapshot: SessionStatusSnapshot | undefined | null): Alert[] {
     if (!snapshot || typeof snapshot.forEach !== 'function') return []
@@ -215,28 +157,22 @@ export class AlertEngine {
       if (pending) this.pending.set(sid, pending)
       else this.pending.delete(sid)
 
-      // "A delivered key is released as soon as it stops being *the* key for its
-      // session — answered, or replaced by a newer request; the ledger holds at
-      // most one key per session." A replacement matters too: the host may swap
-      // a pending request for a new key with the previous one never going
-      // absent, and the old key would otherwise stay in the ledger forever.
+      // Release a delivered key once it stops being this session's current key
+      // (answered or replaced); the ledger holds at most one key per session.
       if (previous?.pendingKey && previous.pendingKey !== (pending ? key : null)) {
         this.delivered.delete(previous.pendingKey)
       }
 
       if (!this.seeded) {
-        // Baseline: a wait that already existed when the plugin bound is state,
-        // not news.
+        // Baseline: waits that existed at bind time are state, not news.
         if (pending) this.delivered.add(key)
       } else {
-        // A wait whose key has not been delivered yet, and that the rules allow.
         // A withheld alert keeps its key unmarked so `replay()` can deliver it.
         if (pending && !this.delivered.has(key) && this.allows(sid)) {
           this.delivered.add(key)
           alerts.push(this.waitAlert(sid, pending))
         }
-        // A completion: running fell with no wait taking its place — a stop that
-        // awaits input is a wait, not a completion.
+        // A completion is running falling with no wait taking its place.
         if (previous?.running === true && !running && !pending) {
           const now = this.now()
           if (now - (this.lastDone.get(sid) ?? 0) > DONE_COALESCE_MS) {
@@ -256,9 +192,7 @@ export class AlertEngine {
       this.statuses.delete(sid)
       this.pending.delete(sid)
       this.lastDone.delete(sid)
-      // Subagent records follow the session out, but only once the list snapshot
-      // has dropped it too — a row that is merely late in the status store still
-      // has to be recognised as a subagent when it arrives.
+      // Drop a subagent record only once both stores have dropped the session.
       if (!this.listIds.has(sid)) this.subagents.delete(sid)
     }
 
@@ -266,10 +200,7 @@ export class AlertEngine {
     return alerts
   }
 
-  /**
-   * Alerts for open waits that were withheld earlier and are allowed now —
-   * called when the window loses focus or the page is backgrounded.
-   */
+  /** Alerts for open waits that were withheld and are now allowed. */
   replay(): Alert[] {
     const alerts: Alert[] = []
     for (const [sid, pending] of this.pending) {
@@ -281,13 +212,13 @@ export class AlertEngine {
     return alerts
   }
 
-  /** Build an alert regardless of the rules — used by the plugin's test button. */
+  /** Build an alert regardless of the rules, for the test button. */
   forced(kind: AlertKind, sessionId: SessionId, pending?: PendingInteraction): Alert {
     if (kind === 'done') return this.doneAlert(sessionId)
     return this.waitAlert(sessionId, pending ?? { key: 'test', kind: 'approval', sessionId })
   }
 
-  /** Live state for `window.__dshFocusNotify.debug()`. */
+  /** Live state exposed through `window.__dshFocusNotify.debug()`. */
   snapshot(): EngineSnapshot {
     return {
       currentSession: this.currentId,

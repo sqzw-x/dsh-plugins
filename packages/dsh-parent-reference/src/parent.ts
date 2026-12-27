@@ -1,26 +1,15 @@
 /**
- * Parent-relative `@` completion for the local filesystem.
- *
- * The stock local provider only lists directories that resolve inside the
- * Session workspace. This module answers the narrow extension the package adds:
- * directory-scoped queries that leave the workspace through a `..` segment.
- * Everything else stays with the stock provider.
- *
- * Candidate paths keep the spelling the user typed (`../sibling/notes.md`), so
- * continuing to drill with Tab remains relative while the menu is open.
+ * Parent-relative `@` completion for the local filesystem. Candidate paths keep
+ * the typed spelling (`../sibling/notes.md`) so Tab drilling stays relative.
  */
 import { lstat, readdir } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { FileReferenceCandidate } from '@deepseek-ai/dsh-file-reference'
 
-/** Default candidate count, matching the stock local provider. */
+/** Matches the stock local provider's default. */
 export const DEFAULT_PARENT_MAX_RESULTS = 20
 
-/**
- * Default directory basenames omitted from listing, matching the stock local
- * provider's documented defaults. The provider's own Config can override both
- * this list and the result count.
- */
+/** Directory basenames omitted by default; the provider config can override. */
 export const DEFAULT_PARENT_EXCLUDED_DIRECTORIES: readonly string[] = [
   '.git',
   'node_modules',
@@ -39,21 +28,15 @@ export const DEFAULT_PARENT_EXCLUDED_DIRECTORIES: readonly string[] = [
   '.gradle',
 ]
 
-/** Limits used while answering one parent-relative query. */
 export interface ParentSearchOptions {
-  /** Maximum candidates returned for one query. */
   readonly maxResults: number
-  /** Directory basenames never offered or descended into. */
   readonly excludedDirectories: readonly string[]
 }
 
-/** A query that resolves outside the workspace root. */
 export interface ParentListing {
   /** Directory prefix as typed after `@`, normalized to `/` and ending in `/`. */
   readonly directory: string
-  /** Fragment used to rank entries in that directory. */
   readonly fragment: string
-  /** Absolute directory the listing resolves to. */
   readonly absolute: string
 }
 
@@ -65,22 +48,14 @@ function isAbsoluteQuery(query: string): boolean {
   return query.startsWith('/') || /^[A-Za-z]:\//u.test(query)
 }
 
-/**
- * Cheap syntax check used before asking the working-directory service for the
- * Session root. A false result leaves the stock provider completely untouched.
- * @param query - path text following `@` or `@"`.
- * @returns whether a path segment is exactly `..`.
- */
+/** Cheap syntax check run before asking for the Session root. */
 export function looksLikeParentQuery(query: string): boolean {
   return normalizeQuery(query).split('/').includes('..')
 }
 
 /**
- * Split a path query into the directory prefix to list and the trailing name
- * fragment. A trailing `..` is a navigation step rather than a fragment, so
- * `../..` lists two levels up just like `../../`.
- * @param query - normalized non-empty path query.
- * @returns the directory prefix and fragment, or undefined when no directory is named.
+ * Split a path query into directory prefix and trailing fragment. A trailing `..`
+ * is a navigation step, so `../..` lists like `../../`.
  */
 function splitPathQuery(query: string): { directory: string; fragment: string } | undefined {
   if (query === '..' || query.endsWith('/..')) {
@@ -92,12 +67,8 @@ function splitPathQuery(query: string): { directory: string; fragment: string } 
 }
 
 /**
- * Turn a query into a parent-directory listing only when it (a) is relative,
- * (b) contains a literal `..` segment, and (c) resolves outside the workspace
- * root. Queries that stay inside the root are left to the stock provider.
- * @param rawRoot - Session working directory.
- * @param rawQuery - path text following `@` or `@"`.
- * @returns the listing target, or undefined when the stock provider should answer.
+ * Return a listing target only for relative queries whose literal `..` escapes
+ * the workspace root; everything else stays with the stock provider.
  */
 export function resolveParentQuery(rawRoot: string, rawQuery: string): ParentListing | undefined {
   const query = normalizeQuery(rawQuery)
@@ -114,15 +85,8 @@ export function resolveParentQuery(rawRoot: string, rawQuery: string): ParentLis
 }
 
 /**
- * List the direct entries of a parent-relative directory and rank them by the
- * trailing fragment. Symbolic links in any explicitly named path segment are
- * refused, as the stock provider refuses them during descent; `..` itself is
- * of course how the user leaves the root.
- * @param rawRoot - Session working directory.
- * @param listing - a target returned by {@link resolveParentQuery}.
- * @param options - result limit and excluded directory names.
- * @param signal - cancellation.
- * @returns ranked candidates, or an empty list when the target is unreadable.
+ * List direct entries of a parent-relative directory and rank them by fragment.
+ * Symbolic links in explicitly named segments are refused like the stock provider.
  */
 export async function readParentListing(
   rawRoot: string,
@@ -141,7 +105,7 @@ export async function readParentListing(
   let entries
   try {
     entries = await readdir(absolute, { withFileTypes: true })
-  } catch (_error: unknown) {
+  } catch {
     signal.throwIfAborted()
     return []
   }
@@ -162,10 +126,9 @@ export async function readParentListing(
 }
 
 /**
- * Walk the typed segments from the workspace root so symbolic-link directories
- * and non-directories in an explicit prefix are rejected. `..` moves to the
- * filesystem parent without an lstat on that ancestor itself: ancestors of the
- * workspace are allowed, including paths whose spellings cross a system symlink.
+ * Walk typed segments from the root, rejecting symlinks and non-directories.
+ * `..` moves to the filesystem parent without lstat, so ancestors of the
+ * workspace are allowed even when their spelling crosses a system symlink.
  */
 async function resolveListedDirectory(
   root: string,
@@ -185,7 +148,7 @@ async function resolveListedDirectory(
       const status = await lstat(current)
       signal.throwIfAborted()
       if (status.isSymbolicLink() || !status.isDirectory()) return undefined
-    } catch (_error: unknown) {
+    } catch {
       signal.throwIfAborted()
       return undefined
     }
@@ -198,10 +161,7 @@ interface RankedPath {
   score: number
 }
 
-/**
- * Rank against the typed fragment using the stock provider's ordering:
- * exact, prefix, substring, then subsequence, with directories ahead on ties.
- */
+/** Stock ordering: exact, prefix, substring, subsequence; directories ahead on ties. */
 function rankCandidates(
   candidates: readonly FileReferenceCandidate[],
   query: string,

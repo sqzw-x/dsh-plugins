@@ -1,12 +1,4 @@
-/**
- * Test harness: runs the **built** `lib/client.js` the way the Harness page
- * does — through `window.__ModuleLoader__.load` inside a vm context — and hands
- * the test a fake host with the two stores this plugin watches.
- *
- * The rules themselves are covered by `engine.test.ts` against the typed
- * engine; these helpers exist to prove the bundle contract and the wiring
- * (subscriptions, focus handling, click-to-open, teardown).
- */
+/** Load the built client bundle through the module table into a fake host. */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import vm from 'node:vm'
@@ -57,21 +49,11 @@ export function createStore(initial) {
   }
 }
 
-/**
- * A session-list row; `currentRow()` marks the conversation on screen.
- *
- * `extra` carries along the fields a real row would keep across republishes
- * (title, origin, …); the retention field itself stays owned by the caller.
- */
+/** A session-list row; `currentRow` marks the conversation on screen. */
 export const row = (displayTitle, extra = {}) => ({ ...extra, displayTitle, retainedBy: {} })
 export const currentRow = (displayTitle, extra = {}) => ({ ...extra, displayTitle, retainedBy: { mainView: 1 } })
 
-/**
- * The shipped navigation owner, with the shape that matters: `UiWorkspaceService`
- * is a class instance whose `openSession` is a **prototype method** reaching its
- * peer through `this`. Passed to a plugin as a detached function it throws —
- * which is what the default `sessions` face leaves as the only option.
- */
+/** Shipped navigation owner: `openSession` is a prototype method reaching its peer through `this`. */
 export class FakeUiWorkspace {
   constructor(opened, options = {}) {
     this.opened = opened
@@ -87,7 +69,7 @@ export class FakeUiWorkspace {
   }
 }
 
-/** Older bridge that bolted navigation onto the session service; also `this`-reaching. */
+/** Older bridge publishing `sessions.open`; also `this`-reaching. */
 export class FakeSessions {
   constructor(list, opened) {
     this.list = list
@@ -104,16 +86,11 @@ export function createHost(options = {}) {
   const statusStore = createStore(new Map())
   const listStore = createStore({ ids: [], byId: {} })
   const opened = []
-  // Which navigation service the host publishes: the shipped `uiWorkspace` by
-  // default, the legacy `sessions.open` on request, neither, or a failing one.
+  // Navigation source: uiWorkspace by default, legacy sessions.open, none, or throwing.
   const navigation = options.navigation ?? 'uiWorkspace'
-  // Which host line publishes the status table. DSH 0.2.3 moved it out of the
-  // `uiSession` service into a separate associated service; DSH 0.4 renamed its
-  // key from `uiSession.sessionStatus` to `uiSession:sessionStatus`. The split
-  // shape also reproduces the trap the move introduced: cordis hands a service
-  // out as a traceable proxy that rewrites `uiSession.<prop>` into a context
-  // lookup, so reading the old field from a fiber without that `inject` edge
-  // throws instead of answering. `statusShape: 'dot'` exercises the pre-0.4 key.
+  // 0.2.3 split the status table out of uiSession and 0.4 renamed its service key.
+  // The legacy field throws on newer hosts unless the fiber declares an inject edge;
+  // `statusShape: 'dot'` exercises the pre-0.4 key.
   const statusShape = options.statusShape ?? 'split'
   const throwOnStatusField = Object.defineProperty({}, 'sessionStatus', {
     get() {
@@ -125,8 +102,7 @@ export function createHost(options = {}) {
     ...(statusShape === 'legacy'
       ? {}
       : { [statusShape === 'dot' ? 'uiSession.sessionStatus' : 'uiSession:sessionStatus']: statusStore }),
-    // The shipped `ISessions` face has no `open()`; that is why the plugin has
-    // to fall through to `uiWorkspace.openSession` in the first place.
+    // The shipped sessions face has no open(); navigation falls through to uiWorkspace.
     sessions: navigation === 'sessions' ? new FakeSessions(listStore, opened) : { list: listStore },
     ...(navigation === 'none'
       ? {}
@@ -135,12 +111,7 @@ export function createHost(options = {}) {
   }
 
   const iframes = []
-  /**
-   * Scheduled-timer bookkeeping. These hold *handle ids* (what the bundle gets
-   * back from `setTimeout` / `setInterval`), so a test can assert that teardown
-   * cleared the very timer it scheduled. One counter serves both kinds, which is
-   * what makes an id unique across them — exactly as on a real host.
-   */
+  /** Timer handles share one counter, as on a real host, so teardown checks are exact. */
   const timeouts = []
   const intervals = []
   const clearedTimeouts = []
@@ -237,9 +208,7 @@ export function createHost(options = {}) {
     clearInterval(handle) {
       clearedIntervals.push(handle)
     },
-    // The bundle clears one-shot timers on teardown. Without this the sandbox
-    // throws inside those disposers and the per-disposer try/catch swallows it,
-    // so no test could tell whether teardown actually cleaned up.
+    // Record clears so teardown is observable instead of swallowed by the disposer try/catch.
     clearTimeout(handle) {
       clearedTimeouts.push(handle)
     },
@@ -257,9 +226,7 @@ export function createHost(options = {}) {
   if (loaded.id !== 'dsh-focus-notify') throw new Error(`unexpected module id: ${loaded.id}`)
 
   const plugin = loaded.factory()
-  // A real cordis Context, when the caller brings one: the fake below answers
-  // `get()` from a plain map, which cannot show how the framework resolves a
-  // service the plugin never injected.
+  // A real cordis Context when provided; the map stub below cannot show framework resolution.
   const ctx = options.context ?? {
     get: (name) => services[name] ?? null,
     reflect: { get: () => null },
@@ -269,15 +236,12 @@ export function createHost(options = {}) {
     },
   }
   if (options.context) options.setup?.(ctx, { statusStore, listStore, sandbox })
-  // Registering through cordis is what applies `inject` and owns the teardown;
-  // the fake context takes the plugin's own returned disposer instead.
+  // Cordis applies inject and owns teardown; the stub uses the plugin's returned disposer.
   const fiber = options.context
     ? ctx.plugin({ name: 'dsh-focus-notify', inject: plugin.inject, apply: plugin.apply })
     : null
   const dispose = fiber === null ? plugin.apply(ctx) : () => void fiber.dispose()
-  // A cordis fiber activates on its own schedule, so `apply` may not have run
-  // when this function returns; awaiting `ready` is how a real-context test
-  // waits for the plugin to be up.
+  // Cordis fibers activate asynchronously; real-context tests await `ready`.
   const readiness = fiber === null ? Promise.resolve() : Promise.resolve(fiber).then(() => undefined)
 
   return {
@@ -297,7 +261,6 @@ export function createHost(options = {}) {
     get api() {
       return sandbox.__dshFocusNotify
     },
-    /** Resolves once the plugin is applied (a cordis fiber activates asynchronously). */
     ready: readiness,
     notifications: () => FakeNotification.instances,
     last: () => FakeNotification.instances.at(-1),
@@ -310,11 +273,9 @@ export function createHost(options = {}) {
     get effectCount() {
       return effectCount
     },
-    /** Fire a window event the plugin listens for (blur, pointerdown, ...). */
     fireWindow(type) {
       for (const handler of [...(listeners.get(type) ?? [])]) handler({ type })
     },
-    /** Fire a document event (visibilitychange). */
     fireDocument(type) {
       for (const handler of [...(documentListeners.get(type) ?? [])]) handler({ type })
     },
@@ -324,10 +285,7 @@ export function createHost(options = {}) {
     publishList(rows) {
       listStore.publish({ ids: Object.keys(rows), byId: rows })
     },
-    /**
-     * Republish the session list with a different conversation retained by the
-     * main view — what the host does when you switch conversations by hand.
-     */
+    /** Simulate switching conversations by hand. */
     switchTo(sessionId) {
       const state = listStore.getSnapshot()
       const byId = {}

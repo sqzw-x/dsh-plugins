@@ -1,13 +1,4 @@
-/**
- * The browser half's artifact contract, its slot seats, and its two
- * dictionaries.
- *
- * Everything asserted here has a silent failure mode: a bundle without the
- * module-table wrapper never loads, a missing slot key leaves the page blank
- * with no error, and a key present in only one language renders an empty label.
- *
- * Run: node --test test/client.test.ts
- */
+/** Browser bundle contract, slot seats, and locale dictionaries. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -49,8 +40,7 @@ test('both dictionaries carry exactly the same keys', () => {
 })
 
 test('no dictionary value leaves a placeholder unfilled by code', () => {
-  // Placeholders must be either filled by `format()` or absent; a stray brace
-  // pair is invisible in review and shows up as text on the page.
+  // Placeholders must be filled by `format()` or absent; stray braces render literally.
   for (const [key, value] of [...Object.entries(zh), ...Object.entries(en)]) {
     const placeholders = [...value.matchAll(/\{([a-z][a-z0-9]*)\}/gi)].map((match) => match[1])
     for (const name of placeholders) {

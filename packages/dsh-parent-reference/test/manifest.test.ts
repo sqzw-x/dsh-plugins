@@ -1,7 +1,4 @@
-/**
- * Package and bundle contract: display metadata, locale parity, icon, host
- * export shape, and the patch that swaps the stock provider for this one.
- */
+/** Package and bundle contract: metadata, locale parity, icon, host export shape, and the patch. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'

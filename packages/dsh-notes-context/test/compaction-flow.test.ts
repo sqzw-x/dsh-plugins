@@ -1,12 +1,4 @@
-/**
- * Real DSH 0.4 compaction transactions through NotesCompactionEngine.
- *
- * The token meter and model-capacity lookup are stubs (no provider is available
- * in unit tests), but the Session, SessionStore, BasicCompactionEngine and the
- * whole region transaction are the real 0.4.0-rc.1 packages. This is the
- * integration coverage for retainTail: true keeping raw messages after the
- * checkpoint and retainTail: false producing the quoted-dialogue checkpoint.
- */
+/** Real DSH 0.4 compaction transactions through NotesCompactionEngine, with stubbed meter and model lookup. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
@@ -43,8 +35,7 @@ function setup(configOverrides = {}) {
   const meter = {
     measure(session) {
       const nodes = session.surface.nodes.map((seq) => {
-        // Fixed per-node price keeps tail selection deterministic regardless of
-        // the fake text length; estimateMessage prices the checkpoint/frame.
+        // Fixed price per node keeps tail selection deterministic; estimateMessage prices frames.
         const tokens = 8000
         return { seq, tokens, heuristicTokens: tokens }
       })
@@ -81,8 +72,7 @@ function setup(configOverrides = {}) {
   const session = store.prepare(data, { mode: 'create' })
   store.enter(session)
   store.announce(session)
-  // The test StoreData stub does not wire the persisted request-header state
-  // service; the engine only needs these read surfaces for the transaction.
+  // The test stub does not wire persisted header state; only these read surfaces are needed.
   session.requestHeader = () => ({ config: { provider: 'p', model: 'm' } })
   session.requestContext = () => ({ provider: 'p', model: 'm', contextWindow: 1_000_000 })
   const rawConfig = Config['~standard'].validate({
@@ -97,8 +87,7 @@ function setup(configOverrides = {}) {
 
 async function seedSession(session) {
   for (let index = 0; index < 4; index += 1) {
-    // Message text is large enough that its heuristic price matches the fake
-    // meter's per-node scale; otherwise projectionCap rightly shrinks to zero.
+    // Keep text large enough that projectionCap does not shrink to zero.
     appendMessage(session, 'user', 'user ' + index + ' ' + 'x'.repeat(20_000))
     appendMessage(session, 'assistant', 'assistant ' + index + ' ' + 'y'.repeat(20_000))
   }
@@ -121,7 +110,7 @@ test('real 0.4 compaction transaction keeps the raw tail by default on a noteboo
 
   const events = new Map((await session.readEvents()).map((event) => [event.seq, event]))
   const messages = session.surface.nodes.map((seq) => events.get(seq)?.type)
-  // 1 checkpoint plus a retained raw tail of 4 user/assistant messages.
+  // One checkpoint plus a raw tail of 4 messages.
   assert.equal(messages.length, 5, JSON.stringify(messages))
   const checkpoint = session.deriveEventMessage(events.get(session.surface.nodes[0]))
   const text = checkpoint.content.map((block) => block.text ?? '').join('')

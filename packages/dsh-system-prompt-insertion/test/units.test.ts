@@ -105,8 +105,7 @@ test('planRegistrations skips disabled and empty sections and numbers per band',
     plan.map((entry) => [entry.name, entry.order]),
     [
       ['user:system-prompt-insertion:s-aaaaaa', 10500],
-      // The empty one still consumed a band slot, so "s-dddddd" does not jump:
-      // ordinals count the enabled entries the editor shows.
+      // The empty one still consumed a band slot, so "s-dddddd" does not jump.
       ['user:system-prompt-insertion:s-dddddd', 10530],
       ['user:system-prompt-insertion:s-eeeeee', 10],
     ],

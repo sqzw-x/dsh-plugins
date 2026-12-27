@@ -1,57 +1,23 @@
 /**
- * `dsh-lan-link` — browser half.
- *
- * ## What this module is
- *
- * The settings page for the LAN gateway: the interface it binds, the port a
- * phone opens, and the allow list that decides who may reach it. It fills the
- * shell's two seats at once — `sidebar.panellist` for the row in the left
- * column and `main` for the page body once that row is selected — so the page
- * needs no session and works while nothing is open.
- *
- * ## Where the values live
- *
- * Not in this module and not in a file of its own: saving writes the profile
- * row through the host's config editor, so the value the page shows is the
- * value the profile patch holds. That edit restarts the plugin row (the host
- * explains why in `src/routes.ts`), which is why saving answers `202`, and the
- * page then polls `/state` until the new values appear or an error is recorded.
- *
- * ## Shape of the page
- *
- * One column: status first (what is actually listening right now), then the
- * form, then the action row. Splitting status from settings matters here — the
- * interesting failure is not a rejected value but a listener that could not
- * bind, and the page has to show that next to the configuration that caused it.
- *
- * Nothing but `react` is imported: the page cannot break when an internal
- * client package moves, and it inherits light/dark/skin themes through the
- * `--dsw-alias-*` tokens in {@link PANEL_CSS}.
- *
- * @module dsh-lan-link/client
+ * LAN settings panel (sidebar row + main page): polls `/state`, posts to `/config`,
+ * and relies only on `react` plus the `--dsw-alias-*` tokens in {@link PANEL_CSS}.
  */
 
 import { en, zh } from './locale.js'
 
-/** Locale namespace owned by this page. */
 const NS = 'dsh-lan-link'
 
-/** URL prefix served by the host half (kept in sync with `routes.ts`). */
 const API = '/dsh-lan-link'
 
-/** The one panel id shared by the sidebar row and the `main` occupant. */
 const PANEL_ID = 'lan-link'
 
-/** Position among the shell's global panel rows. */
 const PANEL_ORDER = 40
 
-/** How often the page re-reads the host's status while it is mounted. */
 const POLL_MS = 2500
 
-/** The lazy-CJS factory hands `require` to this module as a parameter. */
 declare const require: (id: string) => unknown
 
-/** The slice of React used here (declared structurally: React is the page's). */
+/** Structural slice of React; the bundle requires only `react`. */
 interface ReactLike {
   createElement(type: unknown, props?: Record<string, unknown> | null, ...children: unknown[]): unknown
   Fragment: unknown
@@ -62,15 +28,11 @@ interface ReactLike {
   useRef<T>(initial: T): { current: T }
 }
 
-/** What a panel slot hands its occupant for the icon seat. */
 interface PanelIconProps {
-  /** Requested square edge in pixels. */
   size: number
-  /** Whether this panel is the one selected in the main column. */
   active: boolean
 }
 
-/** The client services this half needs. */
 interface ClientContext {
   effect(factory: () => (() => void) | void, label?: string): unknown
   locale: {
@@ -83,7 +45,6 @@ interface ClientContext {
   }
 }
 
-/** The gateway settings the form edits. */
 interface GatewayConfig {
   enabled: boolean
   listenHost: string
@@ -125,7 +86,7 @@ interface Snapshot {
   saveError?: string
 }
 
-/** The editable form state; every value is a string so typing never fights it. */
+/** Editable form state; numeric fields stay strings while typing. */
 interface Draft {
   writeFile: boolean
   enabled: boolean
@@ -135,22 +96,19 @@ interface Draft {
   allowCidrs: string
 }
 
-/** One rejected field from the host. */
 interface FieldIssue {
   field: string
   message: string
 }
 
 const react = require('react') as ReactLike
-/** `createElement`, named so the tree below reads like markup. */
+/** `createElement` shorthand. */
 const h = react.createElement
 
-/** Fill `{name}` placeholders in a locale string. */
 function format(template: string, values: Record<string, string>): string {
   return template.replace(/\{([a-z][a-z0-9]*)\}/gi, (match, key: string) => values[key] ?? match)
 }
 
-/** Split a textarea into trimmed, non-empty lines. */
 function lines(text: string): string[] {
   return text
     .split(/\r?\n/)
@@ -158,7 +116,6 @@ function lines(text: string): string[] {
     .filter((line) => line !== '')
 }
 
-/** The form state for one payload. */
 function draftOf(snapshot: Snapshot | undefined): Draft | undefined {
   if (snapshot === undefined) return undefined
   const gateway = snapshot.config.gateway
@@ -172,7 +129,6 @@ function draftOf(snapshot: Snapshot | undefined): Draft | undefined {
   }
 }
 
-/** Whether a draft differs from the running configuration. */
 function isDirty(draft: Draft | undefined, snapshot: Snapshot | undefined): boolean {
   if (draft === undefined || snapshot === undefined) return false
   const gateway = snapshot.config.gateway
@@ -186,7 +142,7 @@ function isDirty(draft: Draft | undefined, snapshot: Snapshot | undefined): bool
   )
 }
 
-/** Client-side validation, mirroring the host's rules closely enough to help. */
+/** Client-side validation mirroring the host's rules closely enough to help. */
 function validate(draft: Draft, t: (key: string) => string): Record<string, string> {
   const issues: Record<string, string> = {}
   const port = Number(draft.listenPort)
@@ -206,7 +162,6 @@ function validate(draft: Draft, t: (key: string) => string): Record<string, stri
   return issues
 }
 
-/** Read a JSON response, tolerating an HTML error page. */
 async function readJson(response: Response): Promise<Record<string, unknown>> {
   const text = await response.text()
   try {
@@ -216,7 +171,6 @@ async function readJson(response: Response): Promise<Record<string, unknown>> {
   }
 }
 
-/** Extract a human message from one error envelope. */
 function errorMessage(body: Record<string, unknown>, fallback: string): string {
   const field = body.error
   if (field === null || typeof field !== 'object') return fallback
@@ -226,15 +180,8 @@ function errorMessage(body: Record<string, unknown>, fallback: string): string {
   return typeof detail.message === 'string' && detail.message !== '' ? detail.message : fallback
 }
 
-/**
- * The page stylesheet.
- *
- * One scoped block: hover, focus and `:disabled` states cannot be expressed
- * inline, and every global page is judged against the shell's own. Every colour
- * comes from a `--dsw-*` token, so a light, dark or skin theme repaints the page
- * without touching it.
- */
-export const PANEL_CSS = `
+/** Scoped page stylesheet; every colour comes from a `--dsw-*` token so themes apply. */
+const PANEL_CSS = `
 .ll-root {
   --ll-gutter: clamp(24px, 4vw, 48px);
   --ll-content: 960px;
@@ -347,7 +294,6 @@ export const PANEL_CSS = `
 .ll-notes { margin: 10px 0 0; padding-left: 18px; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
 `
 
-/** The small switch control the shell uses (36×20, `role="switch"`). */
 function Switch(props: {
   checked: boolean
   label: string
@@ -369,7 +315,6 @@ function Switch(props: {
   )
 }
 
-/** A copy-to-clipboard button that degrades to a notification. */
 function CopyButton(props: {
   value: string
   t: (key: string) => string
@@ -397,7 +342,6 @@ function CopyButton(props: {
   )
 }
 
-/** One labelled form field. */
 function Field(props: { id: string; label: string; hint?: string; error?: string; children: unknown }): unknown {
   return h(
     'div',
@@ -409,12 +353,10 @@ function Field(props: { id: string; label: string; hint?: string; error?: string
   )
 }
 
-/** Replace the launch token in a URL with a fixed mask, keeping the rest readable. */
 function maskedUrl(url: string): string {
   return url.replace(/([?&]token=)[^&]*/i, (_, prefix: string) => `${prefix}${'•'.repeat(8)}`)
 }
 
-/** The status block: what is listening right now. */
 function StatusSection(props: {
   snapshot: Snapshot
   t: (key: string) => string
@@ -557,7 +499,6 @@ function StatusSection(props: {
   )
 }
 
-/** The settings form. */
 function FormSection(props: {
   snapshot: Snapshot
   draft: Draft
@@ -669,7 +610,6 @@ function FormSection(props: {
   )
 }
 
-/** The page itself. */
 function LanLinkPanel(props: { t: (key: string) => string }): unknown {
   const { t } = props
   const [snapshot, setSnapshot] = react.useState<Snapshot | undefined>(undefined)
@@ -694,7 +634,7 @@ function LanLinkPanel(props: { t: (key: string) => string }): unknown {
       setError(undefined)
       setDraft((current) => {
         if (current === undefined) return draftOf(next)
-        // A pending save: the row restarted, and the new values just landed.
+        // After a pending save the row has restarted; accept the new values.
         if (pending && !isDirty(current, next)) {
           setPending(false)
           setNotice(t('saved'))
@@ -870,7 +810,6 @@ function LanLinkPanel(props: { t: (key: string) => string }): unknown {
   )
 }
 
-/** The sidebar row glyph. */
 function PanelIcon(props: PanelIconProps): unknown {
   return h(
     'svg',
@@ -901,16 +840,7 @@ function PanelIcon(props: PanelIconProps): unknown {
 /** Locale + slot registration. */
 export const inject = ['slots', 'locale'] as const
 
-/**
- * Register this package's sidebar row and main-column page.
- *
- * Both seats belong to shell plugins, so each registration goes through
- * `ctx.slots.inject`: the callback runs once the owning entry declares the seat,
- * and a shell that cannot serve it leaves the page absent instead of failing
- * boot.
- *
- * @param ctx - the client context carrying `slots` and `locale`.
- */
+/** Register the sidebar row and main page; a shell missing a slot leaves it absent. */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'dsh-lan-link: dictionaries')
   const t = ctx.locale.bind(NS)
@@ -942,5 +872,3 @@ export function apply(ctx: ClientContext): void {
     }
   }, 'dsh-lan-link: sidebar panel')
 }
-
-export { LanLinkPanel, PanelIcon, Switch, CopyButton, validate, draftOf, isDirty, lines, NS, PANEL_ID, PANEL_ORDER }

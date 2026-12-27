@@ -1,15 +1,9 @@
-/**
- * Bundle-level tests: the built `lib/client.js` loaded through
- * `window.__ModuleLoader__.load`, driven against a fake host.
- *
- * The decision table itself is covered by `engine.test.ts`; what these verify
- * is the contract with the Harness page and the wiring around the engine.
- */
+/** Bundle-level tests: the built `lib/client.js` loaded through the module table against a fake host. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { FakeNotification, createHost, currentRow, row } from './harness.ts'
 
-/** A host with one conversation on screen, one in the background, one subagent. */
+/** One on-screen, one background, one subagent conversation. */
 function makeHost(options = {}) {
   FakeNotification.reset()
   FakeNotification.permission = options.permission ?? 'granted'
@@ -39,10 +33,8 @@ test('产物契约：模块 id、apply / inject 导出', () => {
 })
 
 test('0.4 宿主：状态表是独立的 uiSession:sessionStatus 服务，不声明 inject 也读得到', () => {
-  // 回归：0.2.3 把状态表从 `uiSession` 上搬成了独立服务，0.4 又把关联服务键从点号
-  // 改成了冒号。服务值交给消费方时是 cordis 的 traceable 代理，读
-  // `uiSession.<prop>` 会被改写成一次上下文查找，没在 inject 里声明它的 fiber
-  // 直接抛 —— 插件在 apply 阶段就整个装不上，页面里一条提醒都没有。
+  // 回归：0.2.3 拆出状态表服务，0.4 改了服务键；经 traceable 代理读旧字段需要 inject，
+  // 否则 apply 阶段直接抛错，提醒全部失效。
   const host = makeHost({ focused: false })
   assert.equal(host.api.debug().bound.sessionStatus, true, '按服务名解析到了状态表')
   host.publishStatus({
@@ -144,9 +136,7 @@ test('点击通知：抬窗 + 切到该会话 + 关掉通知', () => {
 })
 
 test('点击通知：导航服务是带 this 的原型方法，调用时不能丢接收者', () => {
-  // 回归：宿主把 `sessions.open` / `uiWorkspace.openSession` 交出来时是实例上的
-  // 原型方法，脱离实例调用会在 `this` 上抛错，而点击处理器把异常吞掉了 ——
-  // 于是窗口抬起来了，会话却一直没切过去。
+  // 回归：导航方法是原型方法，脱离实例调用会丢掉 this，点击后会话切不过去。
   const host = makeHost({ focused: false })
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
@@ -235,7 +225,7 @@ test('手动切回窗口：当前会话的通知自动消除', () => {
   assert.equal(notification.closed, true, '切回来就该收掉')
   assert.equal(host.api.debug().counters.dismissed, 1)
 
-  // 回到这个会话不该再补弹一次
+  // 回到这个会话不该再补弹
   host.setFocus(false)
   host.fireWindow('blur')
   assert.equal(host.notifications().length, 1, '读过的提醒不再重放')
@@ -291,7 +281,7 @@ test('卸载：退订、摘掉运行时 API、不再弹、清掉自己的定时�
   assert.equal(host.effectCount, 1, '整个插件挂在一个 effect 里')
   assert.equal(host.statusStore.listenerCount, 1)
   assert.equal(host.listStore.listenerCount, 1)
-  // 权限提示是 3s 后的一次性定时器；除非它被登记进清理列表，否则这里看不到
+  // 权限提示是 3s 后的一次性定时器，应登记进清理列表
   const permissionPrompt = host.timeouts.at(-1)
   assert.equal(host.timeoutHandlers.at(-1)?.ms, 3000, '最后一次 setTimeout 应该是 3s 的权限提示')
   host.dispose()

@@ -1,23 +1,10 @@
-/**
- * Integration against a **real cordis Context**.
- *
- * `client.test.ts` drives the bundle with a hand-written context stub. That is
- * fast and precise, but the stub answers `get()` from a plain map — it cannot
- * say anything about how the framework resolves a service the plugin never
- * declared in `inject`, nor about a plugin registered as a fiber.
- *
- * That gap is exactly where the click-to-navigate bug lived: the plugin handed
- * out `uiWorkspace.openSession` as a detached function, so the service instance
- * was lost and the method threw on `this`. Here the host services are real
- * cordis `Service` instances with prototype methods, registered the way the
- * shipped `UiWorkspaceService` is.
- */
+/** Integration against a real cordis Context with real Service instances and fibers. */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { createHost, currentRow, row } from './harness.ts'
 
-/** Stand-in for `ui-session`, whose `sessionStatus` store the engine watches. */
+/** Legacy `ui-session` with an inline `sessionStatus` store. */
 class UiSessionService extends Service {
   constructor(ctx, statusStore) {
     super(ctx, 'uiSession')
@@ -25,14 +12,14 @@ class UiSessionService extends Service {
   }
 }
 
-/** The 0.2.3+ split: `ui-session` carries no table; a sibling row provides it. */
+/** 0.2.3+ split: `ui-session` carries no status table. */
 class SplitUiSessionService extends Service {
   constructor(ctx) {
     super(ctx, 'uiSession')
   }
 }
 
-/** Stand-in for `@deepseek-ai/dsh-client-ui-session-status`, the 0.2.3+ provider. */
+/** 0.2.3+ status-table provider. */
 class UiSessionStatusService extends Service {
   constructor(ctx, statusStore, serviceName = 'uiSession:sessionStatus') {
     super(ctx, serviceName)
@@ -41,7 +28,7 @@ class UiSessionStatusService extends Service {
   }
 }
 
-/** Stand-in for `dsh-api-session-controller`: the shipped face has no `open()`. */
+/** Shipped sessions service; has no `open()`. */
 class SessionsService extends Service {
   constructor(ctx, listStore) {
     super(ctx, 'sessions')
@@ -49,7 +36,7 @@ class SessionsService extends Service {
   }
 }
 
-/** Stand-in for the shipped `UiWorkspaceService`: prototype method, reaches `this`. */
+/** Shipped navigation owner; prototype method reaches `this`. */
 class UiWorkspaceService extends Service {
   constructor(ctx, opened) {
     super(ctx, 'uiWorkspace')
@@ -64,7 +51,7 @@ class UiWorkspaceService extends Service {
   }
 }
 
-/** A real context with those three services, and the navigation log they fill. */
+/** Real context with the host services and navigation log. */
 async function realHost() {
   const root = new Context()
   const opened = []
@@ -79,7 +66,7 @@ async function realHost() {
   })
   await host.ready
   host.publishList({ 's-current': currentRow('当前这个对话'), 's-other': row('别的对话') })
-  // First non-empty snapshot is the baseline; the second one is what alerts.
+  // First non-empty snapshot is the baseline; the second alertable change is next.
   host.publishStatus({ 's-current': { running: false }, 's-other': { running: false } })
   return { opened, host }
 }
@@ -120,13 +107,7 @@ test('真实 cordis 宿主：__dshFocusNotify.open() 走同一条路', async () 
   host.dispose()
 })
 
-/**
- * A real context whose services are each their own plugin row, like the Web
- * composition. Root-level services are ancestors of the plugin fiber, so the
- * plugin may read them without an `inject` edge; the 0.2.3 break only shows up
- * when the status table is a *sibling* row, which is how the Harness page
- * composes `ui-session` and `ui-session-status`.
- */
+/** Services as separate plugin rows, like the Web composition; the sibling status row exposes the 0.2.3 split. */
 async function fiberHost({ splitStatus, statusServiceName = 'uiSession:sessionStatus' }) {
   const root = new Context()
   const opened = []
@@ -164,8 +145,7 @@ async function fiberHost({ splitStatus, statusServiceName = 'uiSession:sessionSt
     },
   })
   await host.ready
-  // The provider row may still be activating when the plugin's first bind runs.
-  // Production relies on the plugin's own rebind interval; the test drives it.
+  // The provider row may still be activating; drive the plugin's rebind interval like production.
   for (let attempt = 0; attempt < 50; attempt += 1) {
     for (const { fn } of host.intervalHandlers) fn()
     if (host.api.debug().bound.sessionStatus) break

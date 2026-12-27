@@ -1,28 +1,11 @@
 /**
- * The one tsdown preset every TypeScript plugin in this repository builds with.
- *
- * Why it exists: each plugin needs the same two artifacts, and getting either
- * shape wrong fails silently in the browser.
- *
- *  - `lib/index.js` — the host half the profile composes. Every `@deepseek-ai/*`
- *    import is a peer provided by the running harness, so it is never bundled.
- *  - `lib/client.js` — the browser half, emitted as the lazy-CJS factory the
- *    page's module table calls (`window.__ModuleLoader__.load`). The factory id
- *    MUST equal the package name: the client roster keys modules by it, and a
- *    mismatch silently drops the module from the page.
- *
- * React is never bundled into the client half: the page serves its own copy, and
- * a second React in the bundle breaks hooks at runtime.
- *
- * @module dsh-plugin-toolkit/tsdown
+ * Shared tsdown preset: host ESM entry with `@deepseek-ai/*` left external, plus
+ * a browser lazy-CJS client bundle whose factory id must equal the package name.
+ * React is never bundled into the client half.
  */
 import type { UserConfig } from 'tsdown'
 
-/**
- * Banner opening the lazy-CJS factory that owns the client module.
- * @param id - module id, which must equal the npm package name.
- * @returns the banner text.
- */
+/** Banner opening the lazy-CJS client factory for the package id. */
 function clientBanner(id: string): string {
   return `window.__ModuleLoader__.load({
 \tid: ${JSON.stringify(id)},
@@ -35,26 +18,16 @@ const CLIENT_FOOTER = `\t\treturn module.exports;
 \t}
 });`
 
-/** Options for {@link pluginBuild}. */
 export interface PluginBuildOptions {
   /** The client module id; must equal the package name. */
   id: string
-  /** Emit `lib/client.js` (default: true). */
   client?: boolean
-  /** Emit host type declarations (default: true). */
   dts?: boolean
-  /** Wipe `lib/` before the host entry builds (default: true). */
   clean?: boolean
-  /** Additional host-side entries merged over the same external/no-bundle defaults. */
   extraEntries?: UserConfig[]
 }
 
-/**
- * Build configuration for one plugin package.
- *
- * @param options - what to build.
- * @returns the tsdown config array.
- */
+/** Build configuration for one plugin package. */
 export function pluginBuild({
   id,
   client = true,

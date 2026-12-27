@@ -1,15 +1,7 @@
 /**
- * The two model-facing tools of `dsh-notes-context`.
- *
- * - `context_notes` — read, replace, or clear the persistent notebook.
- * - `context_history` — read the ACTIVE session's raw transcript back by stable
- *   sequence range, including the compaction/rollover boundaries in it.
- *
- * Registration is an effect: `registerTools` is called from the plugin's `apply`
- * and Cordis removes both tools when the fiber disposes. Nothing here mutates
- * module-level state, and every tunable comes from {@link Config}.
- *
- * @module dsh-notes-context/tools
+ * Model-facing tools: `context_notes` reads/writes the session notebook, and
+ * `context_history` pages or searches the session log, marking compaction
+ * boundaries.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
@@ -29,44 +21,15 @@ import {
 import { NOTEBOOK_SOURCE_KIND, REMINDER_SOURCE_KIND } from './inject.ts'
 import { readSessionSnapshot } from './session-read.ts'
 
-/**
- * Model-facing name of the notebook tool.
- *
- * Re-exported from `notebook.ts` rather than declared here: the log-recovery arm
- * there has to recognize this tool's `tool/call` events, so the name is part of
- * the storage contract.
- */
+/** Re-exported from `notebook.ts`, where the log-recovery path also matches this name. */
 export const CONTEXT_NOTES_TOOL = CONTEXT_NOTES_TOOL_NAME
 
-/** Model-facing name of the raw-history tool. */
 export const CONTEXT_HISTORY_TOOL = 'context_history'
 
-/**
- * Event-type prefix for the log events a compaction transaction emits. Matched
- * by prefix rather than against a closed union on purpose: this package does not
- * declare the `compaction/*` session events (they belong to
- * `@deepseek-ai/dsh-compaction`), so switching on those literals would be a
- * non-exhaustive comparison against `SessionEventMap` from here.
- */
+/** Matched by prefix: `compaction/*` events are declared by `dsh-compaction`, not this package. */
 const BOUNDARY_EVENT_PREFIX = 'compaction/'
 
-/**
- * Whether one log event marks a rollover/compaction boundary.
- *
- * Two shapes count, because the boundary is visible on two different surfaces:
- *
- * 1. The `compaction/*` transaction events, from the raw log.
- * 2. The REPLACEMENT `user/message` the backend publishes as the boundary's
- *    model-visible record — recognized by its `compact-checkpoint` source using
- *    the backend-independent predicate `isCompactCheckpointSource`
- *    (`@deepseek-ai/dsh-compaction`, `lib/types/checkpoint.d.ts:37`, runtime at
- *    `lib/index.js:128-130`). Checking the source rather than the event type is
- *    what makes this work for every backend, and it is the shape this plugin's
- *    own notebook has to survive.
- *
- * @param event - one session log entry.
- * @returns whether the event is a rollover/compaction boundary.
- */
+/** A boundary is either a `compaction/*` event or the backend's replacement `user/message` checkpoint. */
 function isBoundaryEvent(event: SessionEvent): boolean {
   if (event.type.startsWith(BOUNDARY_EVENT_PREFIX)) return true
   if (event.type !== 'user/message') return false
@@ -76,49 +39,23 @@ function isBoundaryEvent(event: SessionEvent): boolean {
   return isRecord(source) && isCompactCheckpointSource(source as MessageSource)
 }
 
-/** Whether a value is a non-null object record. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/**
- * Resolve the live session a tool call runs against.
- *
- * A tool with no active agent (for example an out-of-band protocol invocation)
- * has no session to read or write, so this fails loudly rather than inventing
- * one.
- *
- * @param agent - `exec.agent`, present when the agent loop dispatched the call.
- * @returns the live session.
- * @throws {Error} when the call has no agent or no session.
- */
+/** The session an agent-dispatched call runs against; fails loudly when there is none. */
 function requireSession(agent: Agent | undefined): Session {
   if (agent === undefined) throw new Error('this tool requires an active agent session')
   return agent.session
 }
 
-/**
- * Truncate a summary to the configured character cap.
- *
- * @param text - the raw summary text.
- * @param cfg - resolved configuration supplying the cap and marker.
- * @returns the possibly-truncated summary.
- */
 function truncateSummary(text: string, cfg: Config): string {
-  // Read once per operation: a live settings write between two reads of the same
-  // field would otherwise produce a summary truncated by one cap and suffixed by
-  // another configuration's marker.
+  // Read each setting once so a live edit cannot mix one cap with another marker.
   const cap = cfg.historySummaryMaxChars.get()
   if (text.length <= cap) return text
   return text.slice(0, cap) + cfg.summaryTruncationMarker.get()
 }
 
-/**
- * Extract the readable text of a message-shaped payload.
- *
- * @param message - candidate message record.
- * @returns the concatenated text blocks, or `undefined` when none are present.
- */
 function messageText(message: Record<string, unknown>): string | undefined {
   const content = message['content']
   if (!Array.isArray(content)) return undefined
@@ -132,25 +69,12 @@ function messageText(message: Record<string, unknown>): string | undefined {
   return parts.length === 0 ? undefined : parts.join('\n')
 }
 
-/**
- * The full, untruncated account of one log event.
- *
- * This is what a search matches against, so a phrase past the summary cap is
- * still findable; a matching entry is rendered as a snippet around the hit
- * rather than as the head of the body.
- *
- * @param event - one session log entry.
- * @returns the body text, never truncated.
- */
+/** The full, untruncated text of an event; search matches against this. */
 function fullEventText(event: SessionEvent): string {
   const data: unknown = event.data
   if (!isRecord(data)) return ''
   switch (event.type) {
-    // A `user/message` event carries the message itself; every other
-    // message-shaped event wraps it in `message` (`dsh-session`
-    // `lib/types/types.d.ts:300-389`). Rendering the wrapper for a
-    // `tool/result` used to yield an empty body, which made tool output
-    // invisible to both a range read and a search.
+    // Only `user/message` carries the message directly; the others wrap it in `message`.
     case 'user/message':
       return messageText(data) ?? ''
     case 'system/message':
@@ -166,12 +90,6 @@ function fullEventText(event: SessionEvent): string {
   }
 }
 
-/**
- * Extract the text of an event whose payload wraps its message in `message`.
- *
- * @param data - the event payload.
- * @returns the concatenated text blocks, or `undefined` when there are none.
- */
 function wrappedMessageText(data: Record<string, unknown>): string | undefined {
   const message = data['message']
   return isRecord(message) ? messageText(message) : undefined
@@ -180,7 +98,6 @@ function wrappedMessageText(data: Record<string, unknown>): string | undefined {
 /** Which events a read or search may return. */
 export type HistoryScope = 'all' | 'user' | 'assistant' | 'tool_call' | 'tool_result'
 
-/** The values {@link HistoryScope} accepts, in the order the tool advertises them. */
 const HISTORY_SCOPES = [
   'all',
   'user',
@@ -192,28 +109,18 @@ const HISTORY_SCOPES = [
 /** How {@link CONTEXT_HISTORY_TOOL} renders a selected event. */
 export type HistoryView = 'summary' | 'text' | 'raw'
 
-/** The values {@link HistoryView} accepts, in the order the tool advertises them. */
 const HISTORY_VIEWS = ['summary', 'text', 'raw'] as const satisfies readonly HistoryView[]
 
-/** Longest accepted search pattern, in characters. */
+/** Longest accepted search query. */
 const MAX_QUERY_CHARS = 200
 
-/** Characters of context kept on each side of a snippet hit. */
+/** Context kept on each side of a snippet hit. */
 const SNIPPET_CONTEXT_CHARS = 60
 
-/** Hits rendered inside one entry's snippet before it stops widening. */
+/** Hits rendered per entry snippet before it stops widening. */
 const SNIPPET_MAX_WINDOWS = 3
 
-/**
- * The scope one event belongs to.
- *
- * The plugin's own notebook and reminder messages are user-shaped but are not
- * user input: they are excluded from `user` so "what did the user say" cannot
- * match the model's own notes, and stay reachable through `all`.
- *
- * @param event - one session log entry.
- * @returns its scope, or `other` for events no scope names.
- */
+/** Notebook and reminder messages are user-shaped but excluded from the `user` scope. */
 function scopeOfEvent(event: SessionEvent): Exclude<HistoryScope, 'all'> | 'other' {
   switch (event.type) {
     case 'tool/call':
@@ -234,34 +141,13 @@ function scopeOfEvent(event: SessionEvent): Exclude<HistoryScope, 'all'> | 'othe
   }
 }
 
-/**
- * The event's data as the lossless JSON transport text (the `raw` view).
- *
- * This is `event.data` only: the event envelope (`seq`, `type`, `time`, ...)
- * is represented by the rendered line header and is deliberately not repeated.
- *
- * @param event - one session log entry.
- * @returns the JSON text, or an empty string when JSON cannot represent it.
- */
+/** Raw view is `event.data` only; the rendered line header carries the envelope. */
 function rawEventText(event: SessionEvent): string {
   const json = JSON.stringify(event.data)
   return json === undefined ? '' : json
 }
 
-/**
- * The body text one `view` renders for an event.
- *
- * `text` and `raw` are complete (no character cap). `summary` is the compact
- * index view: its normal form cuts at `historySummaryMaxChars`, and when a
- * search is active it renders the hit snippet instead so a match past that cap
- * stays visible.
- *
- * @param event - one selected event.
- * @param view - the projection to render.
- * @param matcher - the active search matcher, if any.
- * @param cfg - resolved configuration supplying the summary cap and marker.
- * @returns the rendered body for this event.
- */
+/** `text` and `raw` are complete; `summary` truncates unless a search hit has a snippet. */
 function bodyFor(event: SessionEvent, view: HistoryView, matcher: RegExp | undefined, cfg: Config): string {
   if (view === 'raw') return rawEventText(event)
   const text = fullEventText(event)
@@ -270,18 +156,8 @@ function bodyFor(event: SessionEvent, view: HistoryView, matcher: RegExp | undef
 }
 
 /**
- * Build the matcher for one search.
- *
- * Literal text only, escaped into a regular expression so `matchAll` can report
- * positions. A model-authored pattern is NOT compiled as written: this runs
- * synchronously over every event body, including tool output that untrusted
- * content controls, and a backtracking pattern like `(a+)+$` takes minutes on a
- * few dozen characters — one call would hang the host with no way to cancel it.
- *
- * @param query - the text to find, as the model wrote it.
- * @param caseSensitive - whether matching is case-sensitive.
- * @returns a global regex usable with `matchAll` and `search`.
- * @throws when the query is too long to be a search term.
+ * Query text is always escaped and length-capped: model-authored regex syntax
+ * could backtrack over untrusted event bodies and hang the host.
  */
 function buildMatcher(query: string, caseSensitive: boolean): RegExp {
   if (query.length > MAX_QUERY_CHARS) {
@@ -290,18 +166,7 @@ function buildMatcher(query: string, caseSensitive: boolean): RegExp {
   return new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'g' : 'gi')
 }
 
-/**
- * Render the windows around the first few hits in one body.
- *
- * A match past the summary cap would otherwise be invisible: the model would see
- * an entry reported as a hit and a summary that does not contain the phrase. The
- * windows carry the hit itself, bounded by {@link SNIPPET_MAX_WINDOWS} so one
- * chatty entry cannot consume the whole byte budget.
- *
- * @param text - the body the matcher was tested against.
- * @param matcher - a global regex, as {@link buildMatcher} returns.
- * @returns the snippet, or `undefined` when nothing matched.
- */
+/** Windows around the first hits keep a match past the summary cap visible. */
 function snippetFor(text: string, matcher: RegExp): string | undefined {
   const parts: string[] = []
   for (const match of text.matchAll(matcher)) {
@@ -316,70 +181,48 @@ function snippetFor(text: string, matcher: RegExp): string | undefined {
 
 /** One read or search request against the session log. */
 export interface HistoryReadOptions {
-  /** Inclusive lower bound; defaults to the start of the log. */
   readonly from?: number
-  /** Inclusive upper bound; defaults to the newest event. */
   readonly to?: number
-  /**
-   * How to render each selected event: `summary` (default; compact index form),
-   * `text` (the complete extracted transcript text), or `raw` (the complete
-   * event data as JSON). `text` and `raw` are never shortened.
-   */
+  /** `summary` (compact index, default), `text` (complete transcript), or `raw` (event data JSON). */
   readonly view?: HistoryView
-  /**
-   * UTF-8 byte offset into the complete rendered result text. Defaults to 0.
-   * Pass a previous result's `nextOffset` here to continue reading.
-   */
+  /** UTF-8 byte offset into the rendered result; pass the previous `nextOffset` to continue. */
   readonly offset?: number
-  /** Literal text to filter events by; omitted or empty means no filter. */
+  /** Literal text filter; omitted or empty means no filter. */
   readonly query?: string
-  /** Match case-sensitively. Defaults to false. */
   readonly caseSensitive?: boolean
-  /** Restrict which events may be returned. Defaults to `all`. */
   readonly scope?: HistoryScope
 }
 
 /** One UTF-8 byte page of the rendered history result. */
 export interface HistoryPage {
-  /** Page text delivered to the model: page header + exactly this byte slice. */
+  /** Header plus exactly this byte slice. */
   readonly text: string
-  /** UTF-8 byte offset of this page's slice in the complete rendered result. */
+  /** Offset of this slice in the complete rendered result. */
   readonly offset: number
-  /** Total UTF-8 bytes in the complete rendered result. */
+  /** UTF-8 byte length of the complete rendered result. */
   readonly totalBytes: number
-  /** Offset to pass on the next call; absent when this page reaches the end. */
+  /** Offset for the next call; absent at the end. */
   readonly nextOffset?: number
-  /** Total events in the session log, before filtering. */
+  /** Events in the session log, before filtering. */
   readonly total: number
-  /** Events selected by range, scope and query filtering. */
+  /** Events selected by range, scope, and query. */
   readonly matched: number
-  /** The projection this call rendered. */
   readonly view: HistoryView
 }
 
-/** One UTF-8 byte slice and the exclusive byte offset where it ends. */
 interface Utf8Window {
   readonly text: string
   readonly end: number
 }
 
-/** Whether a byte is a UTF-8 continuation byte (`10xxxxxx`). */
 function isContinuation(byte: number | undefined): boolean {
   return byte !== undefined && (byte & 0xc0) === 0x80
 }
 
 /**
- * Cut at most `maxBytes` of UTF-8 content out of `bytes` at byte `start`.
- *
- * `start` must be a character boundary (every `nextOffset` this module returns
- * is); the end is moved back to the nearest boundary when a cut would split a
- * multi-byte character. A budget too small for the first character still takes
- * that whole character so a call can never fail to make progress.
- *
- * @param bytes - the complete rendered result, encoded as UTF-8.
- * @param start - byte offset at which the page starts.
- * @param maxBytes - page budget in UTF-8 bytes.
- * @returns the decoded slice and its exclusive end offset.
+ * `start` must be a character boundary; the end backs up to one when a cut would
+ * split a multi-byte character. Always takes at least one character so paging
+ * can never fail to make progress.
  */
 function utf8Window(bytes: Buffer, start: number, maxBytes: number): Utf8Window {
   if (start > bytes.length) {
@@ -400,27 +243,9 @@ function utf8Window(bytes: Buffer, start: number, maxBytes: number): Utf8Window 
 }
 
 /**
- * Render the selected events in full, then return one UTF-8 byte page of that
- * complete text.
- *
- * Selection is every event in the inclusive `from`/`to` range that passes the
- * `scope` and literal `query` filters, in ascending `seq` order. There is no
- * entry-count ceiling: all selected events are rendered into one canonical
- * result — `summary` view caps each entry at `historySummaryMaxChars` (and
- * uses hit snippets when `query` is active), while `text` and `raw` render
- * complete bodies — and then the result is sliced at `offset` by the UTF-8
- * byte budget ({@link Config.maxHistoryBytes}). The page header is not part of
- * the offset domain and is not counted against the budget.
- *
- * Because the slice cuts a string rather than a list of entries, a page may
- * begin or end inside a line, an entry, or a JSON token. Concatenating pages
- * with the same options reproduces the complete rendered result exactly.
- *
- * @param session - the live session to read.
- * @param options - range, projection, paging offset, search pattern and scope.
- * @param cfg - resolved configuration supplying the page and summary limits.
- * @param signal - caller-owned cancellation.
- * @returns one page and the metadata needed to continue from it.
+ * Render the selected events (inclusive seq range, scope, literal query), then
+ * return one UTF-8 byte page of the complete result. Pages concatenate back
+ * exactly; the header is outside the offset domain and the byte budget.
  */
 export async function readHistory(
   session: Session,
@@ -447,8 +272,7 @@ export async function readHistory(
   if (!Number.isSafeInteger(offset) || offset < 0) {
     throw new Error(`${CONTEXT_HISTORY_TOOL}: offset must be a non-negative integer`)
   }
-  // An empty query is a caller saying "no filter", not a pattern that matches
-  // every position.
+  // An empty query means no filter.
   const query = options.query === undefined || options.query.length === 0 ? undefined : options.query
   const matcher = query === undefined ? undefined : buildMatcher(query, options.caseSensitive === true)
 
@@ -457,8 +281,7 @@ export async function readHistory(
     const seq = Number(event.seq)
     if (seq < lower || seq > upper) continue
     if (scope !== 'all' && scopeOfEvent(event) !== scope) continue
-    // `search` ignores `lastIndex`, unlike `test` on a global regex. Matching
-    // always runs on the complete extracted text, whatever the view.
+    // `search` ignores `lastIndex`, unlike `test` on a global regex.
     if (matcher !== undefined && fullEventText(event).search(matcher) < 0) continue
     selected.push(event)
   }
@@ -495,16 +318,7 @@ export async function readHistory(
   }
 }
 
-/**
- * Register both tools when the feature is enabled.
- *
- * Call this from `apply`. When `cfg.enabled.get()` is false NEITHER tool is registered,
- * so a disabled plugin leaves the model's tool catalog untouched.
- *
- * @param ctx - plugin context; registration goes through `ctx.tools`.
- * @param cfg - resolved configuration.
- * @returns true when the tools were registered, false when disabled.
- */
+/** Register both tools when enabled; returns `false` when switched off. */
 export function registerTools(ctx: Context, cfg: Config): boolean {
   if (!cfg.enabled.get()) return false
 
@@ -535,15 +349,8 @@ export function registerTools(ctx: Context, cfg: Config): boolean {
           },
         },
         /**
-         * Renders the notebook text WITHOUT the untrusted-record wrapper.
-         *
-         * That is deliberate and safe: this is a tool RESULT, which the model
-         * reads as the answer to its own call, not as an instruction. The
-         * wrapper's job is to frame the copy that arrives later as an apparent
-         * user turn, and that copy — the deferred `user/message` — carries it
-         * (see `writeNotebook`). Keeping this render unwrapped is also what lets
-         * a read → edit → write cycle be idempotent, because the model gets back
-         * exactly the text it stored.
+         * Tool results stay unwrapped: the deferred message copy carries the
+         * untrusted wrapper, and the read → edit → write cycle stays idempotent.
          */
         render: (_args, value) => {
           const remaining = Math.max(0, value.maxBytes - value.bytes)
@@ -573,41 +380,26 @@ export function registerTools(ctx: Context, cfg: Config): boolean {
         },
       },
       /**
-       * Reads may overlap; a write must not. Revision allocation is a
-       * read-then-write (`(latestNotebook(session)?.revision ?? 0) + 1` in
-       * `writeNotebook`), so two parallel writes would allocate the SAME
-       * revision number and break the `context_notes` read, which is revision-keyed. Only a call
-       * with no `text` — a pure read — is parallel-safe.
+       * Only reads are parallel-safe: writes allocate revisions read-then-write,
+       * so concurrent writes could claim the same revision.
        */
       isConcurrencySafe: (args) => args.text === undefined,
       async execute(args, exec) {
         const session = requireSession(exec.agent)
-        // Read live, not at registration: registration is a mount-time effect,
-        // but the switch itself is a volatile field, so a settings write that
-        // flips it must take effect on the NEXT call rather than at the next
-        // app start. The tools stay in the model's catalog until unmount, so
-        // this guard — not the registration gate — is what a live `false`
-        // actually enforces.
+        // Read live: settings can flip `enabled` after mount while the tools
+        // stay in the model's catalog until unmount.
         if (!cfg.enabled.get()) throw new Error(`${CONTEXT_NOTES_TOOL} is disabled by configuration`)
-        // One read per call: the byte bound actually enforced and the bound
-        // reported back to the model must be the same number, even if a live
-        // settings write lands mid-call.
+        // Snapshot once so the enforced and reported byte bounds agree.
         const maxNotebookBytes = cfg.maxNotebookBytes.get()
         if (exec.signal.aborted) throw new Error(`${CONTEXT_NOTES_TOOL} was cancelled`)
         if (args.text !== undefined) {
-          // Validated, revision-allocated, and recorded in the per-session
-          // registry — but NOT appended and NOT delivered. The notebook does not
-          // need a model-visible copy of its own: the call's `tool/call` argument
-          // already carries the text durably, the next rollover projects the
-          // notebook into its checkpoint, and `context_notes` reads it back on
-          // demand. Re-delivering it as a `user/message` would put the same text
-          // in the conversation a second time for no new information.
+          // Record only: the call's `tool/call` already stores the text durably,
+          // the next rollover projects it, and context_notes reads it back.
           let written
           try {
             written = await writeNotebook(session, args.text, { maxNotebookBytes })
           } catch (error) {
-            // The rejected text is already in the log as this call's `tool/call`
-            // argument, so tell the store not to resurrect it on recovery.
+            // The rejected text is already in the log as this call's argument.
             if (error instanceof NotebookTooLargeError) markNotebookWriteRejected(session, args.text)
             throw error
           }
@@ -727,5 +519,3 @@ export function registerTools(ctx: Context, cfg: Config): boolean {
 
   return true
 }
-
-export { NotebookTooLargeError, NOTEBOOK_SOURCE_KIND }
