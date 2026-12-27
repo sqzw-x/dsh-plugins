@@ -166,14 +166,15 @@ export interface Config {
    * Replaces the base engine's `headroomTokens`, and is written into it at the
    * absolute trigger's lock. It is both the second ceiling on the trigger and
    * the safety gap the rollover leaves under the window: the trigger is
-   * `min(thresholdTokens, window − reservedCompletionTokens − this)`, so a target
-   * set closer to the window than this reserve comes earlier, by at most this
+   * `min(thresholdTokens, window − this)` on DSH 0.4+; older hosts also deduct
+   * the routed output reservation from that second ceiling. A target set closer
+   * to the window than this reserve therefore comes earlier, by at most this
    * reserve.
    *
    * It is deliberately a CUSHION and never the trigger restated. Writing
-   * `window − thresholdTokens` here would collapse the parent's second ceiling to
-   * `thresholdTokens − reservedCompletionTokens`, subtracting the routed output
-   * reservation twice; see `lockThreshold`.
+   * `window − thresholdTokens` here would make the second ceiling restate the
+   * trigger and, on older hosts, subtract the routed output reservation twice;
+   * see `lockThreshold`.
    */
   reserveTokens: Volatile<number | undefined>
   /** The static rollover template emitted at a rollover boundary. */
@@ -243,20 +244,20 @@ export const Config: Schema<ResolvedConfigValues, Config> = Schema.object({
     .min(THRESHOLD_TOKENS_UNSET)
     .default(THRESHOLD_TOKENS_UNSET)
     .description(
-      'Absolute token count at which a rollover becomes eligible, or -1 to follow thresholdRatio. Absolute wins over the ratio; the trigger is capped at the window less the routed output reservation and reserveTokens.',
+      'Absolute token count at which a rollover becomes eligible, or -1 to follow thresholdRatio. Absolute wins over the ratio; the trigger is capped at the window less reserveTokens (DSH 0.2/0.3 also deduct the routed output reservation).',
     )
     .volatile(),
   keepRecentTokens: Schema.number()
     .min(1)
     .default(DEFAULT_KEEP_RECENT_TOKENS)
     .description(
-      'Tokens of recent history kept verbatim after a rollover. Absolute; replaces retainRatio/retainTokens.',
+      'Tokens of recent history kept verbatim after a rollover. Absolute; replaces retainRatio/retainTokens. DSH 0.4+ needs retainTail: true, which this plugin sets by default.',
     )
     .volatile(),
   reserveTokens: Schema.number()
     .min(0)
     .description(
-      'Reserve held back below the rollover trigger, in tokens. Leave blank for the default: 15% of the model window, never below 16384. The trigger is the lower of your target and the window less the routed output reservation and this reserve.',
+      'Reserve held back below the rollover trigger, in tokens. Leave blank for the default: 15% of the model window, never below 16384. The trigger is the lower of your target and the window less this reserve (DSH 0.2/0.3 also deduct the routed output reservation).',
     )
     .volatile(),
   rolloverText: Schema.string()
@@ -330,12 +331,20 @@ export const NotesConfig: Schema<ResolvedConfigValues, Config> = Config
 export function baseEngineConfig(config: object): BasicCompactionConfig {
   const record = config as Record<string, unknown>
   const base: Record<string, unknown> = {}
-  for (const key of Object.keys(BasicCompactionEngine.Config.dict ?? {})) {
+  const baseKeys = BasicCompactionEngine.Config.dict ?? {}
+  for (const key of Object.keys(baseKeys)) {
     const value = record[key]
     if (value === undefined) continue
     if (isVolatile(value)) continue
     base[key] = value
   }
+  /* DSH 0.4 replaced the default tail-keeping checkpoint with a quoted-dialogue
+   * checkpoint: `retainTail` defaults to false there, and `retainTokens` /
+   * `retainRatio` only take effect with `retainTail: true`. This plugin's
+   * contract — `keepRecentTokens` is the verbatim tail — depends on the old
+   * default, so turn it back on unless the profile chose explicitly. Older
+   * hosts have no such key; adding it would be rejected as an unknown key. */
+  if ('retainTail' in baseKeys && base['retainTail'] === undefined) base['retainTail'] = true
   /* This plugin's own three fields own the same ground as three fields of the
    * base backend, and the base backend must never receive this plugin's key
    * names (`validateKeys` rejects unknown keys at boot). So they are translated

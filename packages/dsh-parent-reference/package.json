@@ -39,7 +39,7 @@
   ],
   "engines": {
     "node": ">=22.18",
-    "dsh": ">=0.3.0-rc.2 <0.4.0-0"
+    "dsh": ">=0.3.0-rc.2 <0.5.0-0"
   },
   "scripts": {
     "build": "tsdown",
@@ -55,12 +55,13 @@
     },
     "compatibility": {
       "dshReleases": {
-        "0.3.0-rc.2": "compatible"
+        "0.3.0-rc.2": "compatible",
+        "0.4.0-rc.1": "compatible"
       }
     }
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/cordis": "~4.2.0 || ~4.3.0",
     "@deepseek-ai/dsh-file-reference-local": "*",
     "@deepseek-ai/dsh-working-directory": "*"
   },

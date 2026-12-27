@@ -25,7 +25,7 @@ Use **Add plugin** on the Plugins page with this package's local directory, or i
 dsh plugin --profile web add dsh-parent-reference
 ```
 
-The package requires a DSH 0.3.x host that provides `ctx.fileReferences`. Its `cordis.patch.yml` disables the built-in `file-reference-local` row and inserts this provider, because one composition can have only one `ctx.fileReferences` provider. **Do not** disable only the row this plugin inserts while leaving the rest of this patch active; to undo it, disable the whole bundle or uninstall it so the built-in provider is restored.
+The package requires a DSH 0.3.x or 0.4.x host that provides `ctx.fileReferences`. Its `cordis.patch.yml` disables the built-in `file-reference-local` row and inserts this provider, because one composition can have only one `ctx.fileReferences` provider. **Do not** disable only the row this plugin inserts while leaving the rest of this patch active; to undo it, disable the whole bundle or uninstall it so the built-in provider is restored.
 
 ## Behavior and limits
 
@@ -55,4 +55,4 @@ If you configured values on the stock `file-reference-local` row, this plugin do
 
 ## Verification scope
 
-Developed and tested against the DSH `0.3.0-rc.2` provider interface. The tests cover parent-query resolution, filtering and ordering, hidden entries, excluded directories, symbolic links, and delegation after mounting as a Cordis provider. Rendering depends on DSH's existing `@` menu.
+Developed and tested against the DSH `0.4.0-rc.1` provider interface (compatible with 0.3.x from 0.3.0-rc.2 and 0.4.x). The tests cover parent-query resolution, filtering and ordering, hidden entries, excluded directories, symbolic links, and delegation after mounting as a Cordis provider. Rendering depends on DSH's existing `@` menu. Parent browsing reads the local filesystem directly; when a Session selects a remote execution host, queries containing `..` fall back to the stock provider and stay inside the workspace root.

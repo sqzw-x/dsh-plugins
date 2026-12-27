@@ -159,11 +159,13 @@ const zh: Record<string, string> = {
   maxNotebookBytes: '笔记本大小上限（字节）',
   maxNotebookBytesHint: 'UTF-8 硬上限。超限的写入在落盘前就被拒绝。',
   thresholdTokens: '滚动触发点（tokens，-1 = 跟随比例）',
-  thresholdTokensHint: '绝对值优先于 thresholdRatio。填 -1 表示改用比例。实际触发点还受窗口与本次请求的输出预留限制。',
+  thresholdTokensHint:
+    '绝对值优先于 thresholdRatio。填 -1 表示改用比例。实际触发点还受窗口与预留限制（DSH 0.2/0.3 还会扣除本次请求的输出预留）。',
   keepRecentTokens: '滚动后保留原文（tokens）',
   keepRecentTokensHint: '绝对值。取代 DSH 内置压缩的 retainRatio / retainTokens。',
   reserveTokens: '触发点下方的预留（tokens）',
-  reserveTokensHint: '留空表示默认：模型窗口的 15%，且不低于 16384。触发点取它与「窗口 − 输出预留」两道里的低者。',
+  reserveTokensHint:
+    '留空表示默认：模型窗口的 15%，且不低于 16384。触发点取它与「窗口 − 预留」两道里的低者（DSH 0.2/0.3 还要再扣本次请求的输出预留）。',
   footer: '触发点、保留量与预留改完立刻生效；滚动边界模板等要下一次窗口滚动才体现。',
   notebook: '笔记本',
   rollover: '滚动边界',
@@ -206,12 +208,12 @@ const en: Record<string, string> = {
   maxNotebookBytesHint: 'Hard UTF-8 bound. A larger write is refused before anything is stored.',
   thresholdTokens: 'Rollover trigger (tokens, -1 follows the ratio)',
   thresholdTokensHint:
-    "An absolute count wins over thresholdRatio. Use -1 to follow the ratio instead. The effective trigger is also capped by the window less this request's output reservation.",
+    "An absolute count wins over thresholdRatio. Use -1 to follow the ratio instead. The effective trigger is also capped by the window less the reserve (DSH 0.2/0.3 additionally deduct this request's output reservation).",
   keepRecentTokens: 'Recent history kept after a rollover (tokens)',
   keepRecentTokensHint: 'Absolute. Replaces the base backend retainRatio / retainTokens.',
   reserveTokens: 'Reserve held below the trigger (tokens)',
   reserveTokensHint:
-    'Leave blank for the default: 15% of the model window, never below 16384. The trigger is the lower of your target and the window less the output reservation.',
+    "Leave blank for the default: 15% of the model window, never below 16384. The trigger is the lower of your target and the window less the reserve (DSH 0.2/0.3 also deduct this request's output reservation).",
   footer:
     'Trigger, retention and reserve apply immediately; the boundary template and static labels apply at the next window rollover.',
   notebook: 'Notebook',

@@ -145,16 +145,24 @@ The commonly used keys are below. All fields are on the settings page; derivatio
 | Key | Default | Description |
 |---|---|---|
 | `thresholdTokens` | `-1` | Compaction trigger. An absolute count wins: `450000` means 450K regardless of model. `-1` uses the `thresholdRatio` instead |
-| `keepRecentTokens` | `20000` | Upper bound on retained text after a rollover, absolute. The real tail is larger, because selection works on whole messages |
+| `keepRecentTokens` | `20000` | Upper bound on retained text after a rollover, absolute. The real tail is larger, because selection works on whole messages; from DSH 0.4 this is enabled by the default `retainTail: true` |
 | `reserveTokens` | blank | Reserve below the trigger. Blank means 15% of the window, never below 16384. A target set closer to the window than this reserve comes earlier by at most the reserve |
 | `maxHistoryBytes` | `51200` | UTF-8 byte budget for one page of `context_history` body text (page header excluded) |
 | `historySummaryMaxChars` | `200` | Character cap per event in `summary` view |
 
-**The trigger is the lower of two ceilings**: `min(target, window − routed output
-reservation − reserve)`. A provider that declares `maxTokens` — the pi-ai family — spends
-about four tenths of the window on that reservation, so a high target is held by that
-ceiling. That is the window's physical limit, not a configuration error; to land a target
-exactly, lower `reserveTokens`.
+**The trigger is the lower of two ceilings**: on DSH 0.4+ it is `min(configured trigger,
+window − reserve)`; 0.2 and 0.3 also deduct the routed request's output reservation from
+the second ceiling. `reserveTokens` sets the reserve. On those older hosts a provider that
+declares `maxTokens` — the pi-ai family — spends about four tenths of the window on that
+reservation, so a high target is held by that ceiling. That is the window's physical limit,
+not a configuration error; to land a target exactly, lower `reserveTokens`.
+
+**Retained text versus quoted recent dialogue (DSH 0.4)**: 0.4 added `retainTail` to the
+built-in compaction backend. It defaults to `false`, which writes a `<recent-messages>`
+text block instead of retaining raw messages; this plugin defaults it to `true` so
+`keepRecentTokens` (or an explicit `retainTokens` / `retainRatio`) keeps its verbatim-tail
+meaning. Set `retainTail: false` explicitly to use the built-in quoted form; then
+`keepRecentTokens` has no effect and `quoteRatio` / `quoteTokens` bound the quote.
 
 **The reminder position has no key.** It IS the trigger: the ask goes out when the trigger
 is reached, and compaction waits for the write. To be asked earlier, lower
@@ -195,8 +203,8 @@ dsh plugin --profile <profile> add "github:sqzw-x/dsh-plugins#path:packages/dsh-
 The bundle contains two patch rows: it disables the profile-level `compaction-basic` and
 mounts this package.
 
-**Supported DSH versions:** 0.2.x from 0.2.1-rc.2 and the whole 0.3.x line — verified on
-0.2.3-alpha.4, 0.3.0-alpha.1 and 0.3.0-rc.1. The gate is `engines.dsh`, which DSH reads to decide
+**Supported DSH versions:** 0.2.x from 0.2.1-rc.2 and the whole 0.3.x and 0.4.x lines — verified on
+0.2.3-alpha.4, 0.3.0-alpha.1, 0.3.0-rc.1 and 0.4.0-rc.1. The gate is `engines.dsh`, which DSH reads to decide
 whether to refuse the install.
 
 **Since DSH 0.2.3 the compaction backend lives in the Agent preset** (the `compaction` group of

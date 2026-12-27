@@ -70,7 +70,7 @@ pnpm changeset          # 选择受影响的包与 bump 级别，写一条变更
 
 ## 兼容性
 
-所有包以 `@deepseek-ai/*` **0.3.0-rc.2** 为构建与测试基线（见 `pnpm-workspace.yaml` 的 catalog）。升级 DSH 时改 catalog 一处，全仓库一起升级、一起验证。
+所有包以 `@deepseek-ai/*` **0.4.0-rc.1** 为构建与测试基线（见 `pnpm-workspace.yaml` 的 catalog）。升级 DSH 时改 catalog 一处，全仓库一起升级、一起验证。
 
 ## 许可
 

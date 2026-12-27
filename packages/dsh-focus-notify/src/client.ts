@@ -85,11 +85,11 @@ function isObservable(value: unknown): value is Observable<unknown> {
 }
 
 /**
- * The name the status table is published under from DSH 0.2.3 on.
+ * The names the status table is published under from DSH 0.2.3 on.
  *
  * Up to 0.2.2 `sessionStatus` was a field of the `uiSession` service. DSH 0.2.3
  * moved it into `@deepseek-ai/dsh-client-ui-session-status`, behind the separate
- * `uiSession.sessionStatus` service — and a service reaches its consumer as a
+ * associated service — and a service reaches its consumer as a
  * cordis *traceable* proxy, which rewrites a read of `uiSession.<prop>` into a
  * lookup of the context property `'uiSession.<prop>'`. A fiber that did not
  * declare that lookup in `inject` therefore throws
@@ -101,8 +101,13 @@ function isObservable(value: unknown): value is Observable<unknown> {
  * the service by its own name is the unchecked path cordis keeps for optional
  * consumers, and answers with the same table on 0.2.3+. The bundle edge in
  * `dsh.client.inject` makes the package that provides it part of the graph.
+ *
+ * DSH 0.4 switched associated service keys from `uiSession.sessionStatus` to
+ * `uiSession:sessionStatus`. The runtime still accepts the old dot spelling
+ * silently, but that compatibility layer is slated for removal, so the new key
+ * is tried first and the old one remains as the 0.3 fallback.
  */
-const STATUS_SERVICE = 'uiSession.sessionStatus'
+const STATUS_SERVICES = ['uiSession:sessionStatus', 'uiSession.sessionStatus'] as const
 
 /**
  * Resolve the status table on either host line.
@@ -113,11 +118,13 @@ const STATUS_SERVICE = 'uiSession.sessionStatus'
  * retried rather than treated as a permanent absence.
  */
 function resolveStatus(ctx: { get(name: string): unknown }): Observable<unknown> | undefined {
-  try {
-    const service = ctx.get(STATUS_SERVICE)
-    if (isObservable(service)) return service
-  } catch {
-    /* a host without the split falls through to the field */
+  for (const name of STATUS_SERVICES) {
+    try {
+      const service = ctx.get(name)
+      if (isObservable(service)) return service
+    } catch {
+      /* an older host without this split spelling falls through */
+    }
   }
   try {
     const uiSession = ctx.get('uiSession') as { sessionStatus?: unknown } | null

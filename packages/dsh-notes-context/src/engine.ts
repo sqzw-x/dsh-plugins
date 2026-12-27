@@ -14,8 +14,8 @@
  *
  * `summarize` is the documented sole subclass hook
  * (`dsh-compaction-basic/lib/types/index.d.ts:20-23`). Everything else stays the
- * parent's. In particular this class never touches `compactIfNeeded`,
- * `compactNow`, `regionDependencies`, or `_registerAutomaticCompaction`.
+ * parent's, apart from the thin `compactIfNeeded` gate below that postpones a
+ * pressure rollover for an unanswered notebook hold.
  *
  * ## The summary is static, and that is the feature
  *
@@ -64,9 +64,15 @@
  * {@link projectionCap} lowers the cap for the rollover whenever one third of the
  * shadowed input is smaller, so the projection tracks the span it replaces
  * instead of being a fixed cost. The shadowed span is
- * `thresholdTokens - retainTokens`, which at the parent's defaults
- * (`thresholdRatio 0.8`, `retainRatio 0.16`) is orders of magnitude larger for an
- * ordinary window: ~41,984 at a 128,000-token window and ~640,000 at 1,000,000.
+ * `thresholdTokens - retainTokens`, which at this plugin's defaults is still
+ * hundreds of thousands of tokens on an ordinary window (on DSH 0.4 with its
+ * thresholdRatio 0.9 it is ~0.9 × window − 20000; the pre-0.4 parent's
+ * thresholdRatio 0.8 and ratio retention produced similarly large spans).
+ *
+ * The band measurements below were taken against DSH 0.3, whose parent deducted
+ * the routed output reservation and defaulted `headroomTokens` to 65536. DSH 0.4
+ * removed that deduction and defaults `headroomTokens` to 32768, which only
+ * widens the margin this guard cares about.
  *
  * So the guard is reachable only once the shadowed span itself becomes tiny — and
  * the parent's fixed `headroomTokens` (65536) makes that a narrow band rather
@@ -124,8 +130,10 @@
  * Two properties of that failure matter, and both were established by measuring
  * the real transaction rather than inferred from reading it:
  *
- * - **It does not retry.** `compactionRetries` (default 1) only re-runs when
- *   `compactRegion` *returns* while pressure is still above the threshold
+ * - **It does not retry.** DSH 0.4 removed `compactionRetries` and summarizes
+ *   once per pressure check; on older hosts `compactionRetries` (default 1)
+ *   only re-runs when `compactRegion` *returns* while pressure is still above
+ *   the threshold
  *   (`:948-959`); the throw at `:956` unwinds `compactIfNeeded` outright. The
  *   guard also bypasses the `compaction/summary-error` recovery hook, because
  *   that hook wraps only the `summarize` call (`:586-594`) and the guard runs
@@ -182,7 +190,7 @@ import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
-import type { ContentBlock, Message, TokenUsage, ToolSchema } from '@deepseek-ai/dsh-llm'
+import type { ContentBlock, Message, RequestMessage, TokenUsage, ToolSchema } from '@deepseek-ai/dsh-llm'
 /* Type-only, erased at build time: loads `dsh-token-meter`'s `Context`
  * augmentation so `ctx.tokenMeter` is typed here too. */
 import type {} from '@deepseek-ai/dsh-token-meter'
@@ -211,7 +219,9 @@ interface StaticSummarizationInput {
   /** The conversation's tool schemas, reused for prefix-cache alignment; absent when the request carried none. */
   readonly tools?: readonly ToolSchema[]
   /** The derived system head, when present, followed by the shadowed region in surface order. */
-  readonly messages: readonly Message[]
+  readonly messages: readonly RequestMessage[]
+  /** Estimated tokens of tools and messages in one request (added by DSH 0.4). */
+  readonly inputTokens: number
 }
 
 /**
@@ -296,10 +306,16 @@ const TRUNCATION_NOTE = `\n[notebook truncated to the configured summary cap; re
  * the parent's own trigger.
  */
 export interface PressurePolicy {
-  /** Window fraction for pressure; the parent's default is `0.8`. */
+  /** Window fraction for pressure; the parent defaults to `0.9` on DSH 0.4+ (`0.8` before). */
   readonly thresholdRatio: number
-  /** Additional pressure headroom beyond the routed output reservation; the parent's default is `65536`. */
+  /** Pressure headroom; the parent defaults to `32768` on DSH 0.4+ (`65536` before). */
   readonly headroomTokens: number
+  /**
+   * Whether the host's pressure threshold also subtracts the routed request's
+   * output reservation (DSH through 0.3). DSH 0.4 removed that subtraction;
+   * omitting the flag follows the 0.4 formula.
+   */
+  readonly deductsOutputReservation?: boolean
 }
 
 /** One exact provider/model pressure override, structurally compatible with the parent's policy table. */
@@ -329,6 +345,8 @@ export interface PressurePolicySource {
   readonly thresholdRatio: number
   /** Resolved default headroom beyond the routed output reservation. */
   readonly headroomTokens: number
+  /** Whether the host's pressure threshold subtracts the routed output reservation. */
+  readonly deductsOutputReservation?: boolean
   /** Exact-target overrides, when the backend supports them. */
   readonly modelPolicies?: readonly PressurePolicyOverride[]
 }
@@ -347,9 +365,14 @@ export function asPressurePolicySource(value: unknown): PressurePolicySource | u
   if (typeof thresholdRatio !== 'number' || !Number.isFinite(thresholdRatio)) return undefined
   if (typeof headroomTokens !== 'number' || !Number.isFinite(headroomTokens)) return undefined
   const modelPolicies = record['modelPolicies']
+  /* The 0.4 resolved config gained `retainTail`; the 0.3 shape lacks it. That
+   * field is the capability marker for the new pressure formula, which no
+   * longer subtracts the routed request's output reservation. */
+  const deductsOutputReservation = !('retainTail' in record)
   return {
     thresholdRatio,
     headroomTokens,
+    deductsOutputReservation,
     ...(Array.isArray(modelPolicies) ? { modelPolicies: modelPolicies as readonly PressurePolicyOverride[] } : {}),
   }
 }
@@ -370,14 +393,22 @@ export function readPressurePolicy(source: PressurePolicySource, provider: strin
   return {
     thresholdRatio: override?.thresholdRatio ?? source.thresholdRatio,
     headroomTokens: override?.headroomTokens ?? source.headroomTokens,
+    deductsOutputReservation: source.deductsOutputReservation ?? false,
   }
 }
 
 /**
  * Derive the token count at which a rollover becomes eligible.
  *
- * Mirrors `resolveCompactSpec` (`dsh-compaction-basic/lib/index.js:124-150`)
- * exactly:
+ * Mirrors `resolveCompactSpec` exactly. On DSH 0.4+ the routed request's output
+ * reservation is no longer part of the threshold:
+ *
+ * ```
+ * pressureBudget  = contextWindow - headroomTokens
+ * thresholdTokens = floor(min(contextWindow * thresholdRatio, pressureBudget))
+ * ```
+ *
+ * DSH through 0.3 also deducted the output reservation:
  *
  * ```
  * messageBudget   = contextWindow - reservedCompletionTokens
@@ -402,8 +433,11 @@ export function resolveThresholdTokens(
   reservedCompletionTokens: number,
 ): number | undefined {
   if (!Number.isInteger(contextWindow) || contextWindow <= 0) return undefined
-  if (!Number.isInteger(reservedCompletionTokens) || reservedCompletionTokens < 0) return undefined
-  const messageBudgetTokens = contextWindow - reservedCompletionTokens
+  const deductsOutputReservation = policy.deductsOutputReservation === true
+  if (deductsOutputReservation) {
+    if (!Number.isInteger(reservedCompletionTokens) || reservedCompletionTokens < 0) return undefined
+  }
+  const messageBudgetTokens = deductsOutputReservation ? contextWindow - reservedCompletionTokens : contextWindow
   if (messageBudgetTokens <= 0) return undefined
   const pressureBudgetTokens = messageBudgetTokens - policy.headroomTokens
   if (pressureBudgetTokens <= 0) return undefined
@@ -718,26 +752,24 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
    * `headroomTokens` is written as the reserve itself — the same
    * `max(15% of window, 16384)` derivation `reserveTokens` documents — and
    * **never** as `window − desired`. The difference is not cosmetic. The base
-   * backend clamps the trigger with, in `messageBudgetTokens = contextWindow −
-   * reservedCompletionTokens`,
+   * backend clamps the trigger with
    *
    * ```
    * thresholdTokens = floor(min(contextWindow × thresholdRatio,
-   *                           messageBudgetTokens − headroomTokens))
+   *                           contextWindow − headroomTokens))
    * ```
    *
-   * A headroom of `window − desired` therefore collapses the second ceiling to
-   * `desired − reservedCompletionTokens`: the routed request's own output
-   * reservation is subtracted a second time, and the trigger the profile asked
-   * for shrinks by exactly that reservation. A `thresholdTokens: 450000` on a
-   * 1,000,000-token window whose request reserves 393,216 tokens for output
-   * fires at 56,784 — 5.7% of the window — rather than 450,000. Writing the
-   * reserve keeps each ceiling on its own quantity, and the effective trigger is
-   * then `min(desired, messageBudgetTokens − reserve)`: the point the profile
-   * asked for, or the latest point the window can hold when the routed output
-   * reservation leaves less than that. The shortfall is bounded by the reserve,
-   * so a target set too close to the window comes earlier by at most the
-   * cushion.
+   * on DSH 0.4, while older hosts use
+   * `messageBudgetTokens = contextWindow − reservedCompletionTokens` in the
+   * second ceiling. A headroom of `window − desired` therefore makes the second
+   * ceiling restate `desired` on 0.4 and, on older hosts, subtracts the routed
+   * output reservation twice: a `thresholdTokens: 450000` on a 1,000,000-token
+   * window whose request reserves 393,216 tokens fired at 56,784 — 5.7% of the
+   * window — rather than 450,000. Writing the reserve keeps each ceiling on its
+   * own quantity: the effective trigger is `min(desired, window − reserve)` on
+   * 0.4, and is further capped at `window − reservedCompletionTokens − reserve`
+   * on older hosts. The shortfall is bounded by the reserve, so a target set too
+   * close to the window comes earlier by at most the cushion.
    *
    * The base config object is deeply frozen, so assignments into it cannot
    * work; the reference itself is what gets replaced.
@@ -767,9 +799,8 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
       ...this.config,
       thresholdRatio: desired / contextWindow,
       /* The cushion, NOT `contextWindow - desired`. See the module docblock
-       * above: the parent subtracts the routed output reservation and this
-       * headroom from the same window, so restating the trigger here
-       * subtracts the reservation twice. */
+       * above: it is the ceiling's own quantity on DSH 0.4 and, on older hosts,
+       * restating the trigger would subtract the output reservation twice. */
       headroomTokens: reserve,
     }
     ;(this as { config: unknown }).config = next
@@ -957,7 +988,9 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
    */
   private projectionCap(input: StaticSummarizationInput): number {
     const configured = this.notes.notebookSummaryMaxChars.get()
-    const shadowedTokens = this.estimateInputTokens(input.messages)
+    const shadowedTokens = Number.isFinite(input.inputTokens)
+      ? input.inputTokens
+      : this.estimateInputTokens(input.messages)
     if (shadowedTokens === undefined) return configured
     // One third of the input, less the frame (preamble, tags, warning block),
     // converted at the estimator's own 4 characters per token.
@@ -976,10 +1009,12 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
    * @returns the estimated total, or `undefined` when no meter is mounted or it
    *   refuses a message shape.
    */
-  private estimateInputTokens(messages: readonly Message[]): number | undefined {
+  private estimateInputTokens(messages: readonly RequestMessage[]): number | undefined {
     try {
       let total = 0
-      for (const message of messages) total += this.ctx.tokenMeter.estimateMessage(message)
+      for (const message of messages) {
+        total += this.ctx.tokenMeter.estimateMessage(message as unknown as Message)
+      }
       return Number.isFinite(total) ? total : undefined
     } catch {
       return undefined

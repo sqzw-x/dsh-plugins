@@ -189,6 +189,14 @@ class FakeWorkingDirectory extends Service {
   async ensure() {
     return this.root
   }
+
+  get() {
+    return this.root
+  }
+
+  host() {
+    return undefined
+  }
 }
 
 test('the plugin mounts as the ctx.fileReferences provider and delegates ordinary queries', async () => {

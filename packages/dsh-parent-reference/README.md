@@ -25,7 +25,7 @@ DSH 自带的本地文件引用只列出当前工作区根目录以内的文件�
 dsh plugin --profile web add dsh-parent-reference
 ```
 
-本包需要一个能提供 `ctx.fileReferences` 的 DSH 0.3.x 宿主。它经 `cordis.patch.yml` 停用内置的 `file-reference-local` 行并插入自己的 provider；同一个组合里不能有两个 `ctx.fileReferences` 提供者。**不要**只禁用本插件插入的那一行而保留这个 patch 的其余部分；要撤销时请禁用整个 bundle 或卸载它，这样内置 provider 会恢复。
+本包需要一个能提供 `ctx.fileReferences` 的 DSH 0.3.x 或 0.4.x 宿主。它经 `cordis.patch.yml` 停用内置的 `file-reference-local` 行并插入自己的 provider；同一个组合里不能有两个 `ctx.fileReferences` 提供者。**不要**只禁用本插件插入的那一行而保留这个 patch 的其余部分；要撤销时请禁用整个 bundle 或卸载它，这样内置 provider 会恢复。
 
 ## 行为与边界
 
@@ -55,4 +55,4 @@ dsh plugin --profile web add dsh-parent-reference
 
 ## 验证范围
 
-针对 DSH `0.3.0-rc.2` 的 provider 接口开发和测试。测试覆盖父目录解析、筛选排序、隐藏项、排除目录、符号链接和作为 Cordis provider 装载后的委托行为；页面中的实际视觉效果取决于宿主已有的 `@` 菜单。
+针对 DSH `0.4.0-rc.1` 的 provider 接口开发和测试（兼容 0.3.0-rc.2 起的 0.3.x 与 0.4.x）。测试覆盖父目录解析、筛选排序、隐藏项、排除目录、符号链接和作为 Cordis provider 装载后的委托行为；页面中的实际视觉效果取决于宿主已有的 `@` 菜单。父目录浏览直接读取本机文件系统；会话选中远程执行主机时，带 `..` 的查询回退给内置 provider，不越出工作区根。

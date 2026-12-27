@@ -38,17 +38,27 @@ test('产物契约：模块 id、apply / inject 导出', () => {
   assert.equal(typeof host.api?.test, 'function')
 })
 
-test('0.2.3+ 宿主：状态表是独立的 uiSession.sessionStatus 服务，不声明 inject 也读得到', () => {
-  // 回归：0.2.3 把状态表从 `uiSession` 上搬成了独立服务。服务值交给消费方时是
-  // cordis 的 traceable 代理，读 `uiSession.sessionStatus` 会被改写成一次上下文
-  // 查找，没在 inject 里声明它的 fiber 直接抛
-  // `cannot get property "uiSession.sessionStatus" without inject` —— 插件在 apply
-  // 阶段就整个装不上，页面里一条提醒都没有。
+test('0.4 宿主：状态表是独立的 uiSession:sessionStatus 服务，不声明 inject 也读得到', () => {
+  // 回归：0.2.3 把状态表从 `uiSession` 上搬成了独立服务，0.4 又把关联服务键从点号
+  // 改成了冒号。服务值交给消费方时是 cordis 的 traceable 代理，读
+  // `uiSession.<prop>` 会被改写成一次上下文查找，没在 inject 里声明它的 fiber
+  // 直接抛 —— 插件在 apply 阶段就整个装不上，页面里一条提醒都没有。
   const host = makeHost({ focused: false })
   assert.equal(host.api.debug().bound.sessionStatus, true, '按服务名解析到了状态表')
   host.publishStatus({
     's-current': { running: false, pendingInteraction: undefined },
     's-other': { running: true, pendingInteraction: wait('approval:split-status') },
+    's-sub': { running: false, pendingInteraction: undefined },
+  })
+  assert.equal(host.notifications().length, 1)
+})
+
+test('0.2.3–0.3 宿主：旧 uiSession.sessionStatus 点号服务键仍可回退', () => {
+  const host = makeHost({ focused: false, statusShape: 'dot' })
+  assert.equal(host.api.debug().bound.sessionStatus, true, '旧点号服务键仍能绑定')
+  host.publishStatus({
+    's-current': { running: false, pendingInteraction: undefined },
+    's-other': { running: true, pendingInteraction: wait('approval:dot-status') },
     's-sub': { running: false, pendingInteraction: undefined },
   })
   assert.equal(host.notifications().length, 1)

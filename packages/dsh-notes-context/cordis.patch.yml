@@ -28,11 +28,13 @@
 # it.
 #
 # All base compaction knobs (`auto`, `thresholdRatio`, `headroomTokens`,
-# `retainRatio`, `retainTokens`, `maxTokens`, `compactionRetries`,
-# `maxOverflowRetries`, `modelPolicies`) are accepted in this row's `config`
-# unchanged, composed from the base engine's own schema so there is exactly one
-# declaration of each. A taken-over preset backend inherits them too: this row's
-# knobs are overlaid onto the policy the preset resolved.
+# `retainTail`, `retainRatio`, `retainTokens`, `quoteRatio`, `quoteTokens`,
+# `maxTokens`, `minSummaryTokens`, `maxOverflowRetries`, `modelPolicies`,
+# and the summarization route) are accepted in this row's `config` unchanged,
+# composed from the base engine's own schema so there is exactly one declaration
+# of each. A taken-over preset backend inherits them too: this row's knobs are
+# overlaid onto the policy the preset resolved. On DSH 0.4+ this row defaults
+# `retainTail: true` so `keepRecentTokens` still retains the original tail.
 #
 # Disable the notebook half without uninstalling by setting `enabled: false`
 # (tools and reminder disappear; the static rollover stays).

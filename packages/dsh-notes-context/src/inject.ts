@@ -18,11 +18,11 @@
  *
  * ## Module augmentation
  *
- * `MessageSourceMap` is augmented through the package-root specifier
- * `@deepseek-ai/dsh-llm`, matching the SDK's own producers — for example
- * `dsh-tool-skill/lib/types/index.d.ts:28-31` declares `'skill-catalog'` there.
- * The contributing interfaces are declared at module scope and referenced inside
- * the augmentation block, again following `dsh-tool-skill`.
+ * `MessageSourceMap` is augmented through `@deepseek-ai/dsh-llm/types`. Since
+ * DSH 0.4.0 the host merges its own map entries there too; keeping the old
+ * package-root target alongside it can make TypeScript drop one of the two
+ * declaration groups without reporting an error. The contributing interfaces are
+ * declared at module scope and referenced inside the augmentation block.
  *
  * The augmentation is type-level only and has no runtime persistence
  * consequence: message source admission preserves unknown kinds, requiring only
@@ -44,6 +44,7 @@
  */
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import type {} from '@deepseek-ai/dsh-llm/types'
 
 /**
  * The plugin-owned message source kind carrying a notebook revision.
@@ -77,7 +78,7 @@ export interface ReminderSource {
   readonly revision?: number
 }
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'notes-context/notebook': NotebookSource
     'notes-context/reminder': ReminderSource

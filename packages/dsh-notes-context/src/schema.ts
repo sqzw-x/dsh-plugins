@@ -7,11 +7,12 @@
  * loader validates and what the Web settings page renders. The schema therefore
  * has to carry two kinds of field at once:
  *
- * - **base compaction policy** (`thresholdRatio`, `headroomTokens`,
- *   `retainRatio`, `retainTokens`, `maxTokens`, `compactionRetries`,
- *   `maxOverflowRetries`, `modelPolicies`, `auto`, and the summarization route)
- *   — owned by `BasicCompactionEngine`, taken from its own schema so there is
- *   exactly one declaration and no second default to drift;
+ * - **base compaction policy** (the parent engine's own fields, such as
+ *   `thresholdRatio`, `headroomTokens`, `retainTail`, `retainRatio`,
+ *   `retainTokens`, `maxTokens`, `maxOverflowRetries`, `modelPolicies`,
+ *   `auto`, and the summarization route) — owned by `BasicCompactionEngine`,
+ *   taken from its own schema so there is exactly one declaration and no second
+ *   default to drift;
  * - **this plugin's own fields** — the notebook, reminder and history knobs
  *   declared in `config.ts`.
  *
@@ -38,7 +39,7 @@
  * The base knobs stay **plain values** and this plugin's fields are **volatile**:
  *
  * - `BasicCompactionEngine.resolveConfig()` reads its policy by value
- *   (`config.headroomTokens ?? 65536`) and `validateKeys` rejects keys it does
+ *   (for example `config.headroomTokens ?? 32768`) and `validateKeys` rejects keys it does
  *   not know, so handing it volatile `{ get, write }` handles would corrupt its
  *   arithmetic and refuse the row at boot. They are therefore passed through
  *   untouched and are **not** live-editable from the settings page.

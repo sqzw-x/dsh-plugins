@@ -94,12 +94,14 @@ context_history { query: "needle", scope: "tool_result" } → 只搜工具输出
 | 字段 | 默认 | 说明 |
 |---|---|---|
 | `thresholdTokens` | `-1` | 压缩阈值。绝对值优先：`450000` 即 450K，不随模型改变。`-1` 改用比例 `thresholdRatio` |
-| `keepRecentTokens` | `20000` | 滚动后保留的原文上限，绝对值。实际保留量更大（裁剪以整条消息为单位） |
+| `keepRecentTokens` | `20000` | 滚动后保留的原文上限，绝对值。实际保留量更大（裁剪以整条消息为单位）；DSH 0.4 起默认配合 `retainTail: true` 生效 |
 | `reserveTokens` | 留空 | 压缩阈值下方保留的余量。留空取窗口的 15%，不低于 16384。目标离窗口上限不足该值时，实际触发点会提前，最多提前该值 |
 | `maxHistoryBytes` | `51200` | `context_history` 一页正文的 UTF-8 字节预算（页头不计） |
 | `historySummaryMaxChars` | `200` | `summary` 视图下每条事件的字符上限 |
 
-**触发点取两道上限里低的那道**：`min(目标, 窗口 − 输出预留 − 余量)`。声明了 `maxTokens` 的供应商（pi-ai 系列）会占掉窗口的四成左右，目标设高时会被这道上限截住。这是窗口的物理限制，不是配置错误；想让目标精确命中，就把 `reserveTokens` 设小。
+**触发点取两道上限里低的那道**：DSH 0.4 起为 `min(配置的压缩阈值, 窗口 − 余量)`；0.2/0.3 还会在第二道上限里再扣本次请求的输出预留。`reserveTokens` 决定留出的余量；在旧宿主上，声明了 `maxTokens` 的供应商（pi-ai 系列）会占掉窗口的四成左右，把目标设高时会被第二道上限截住。这是窗口的物理限制，不是配置错误；想让目标精确命中，就把 `reserveTokens` 设小。
+
+**保留原文还是引用近期对话（DSH 0.4）**：0.4 的内置压缩新增 `retainTail`，默认 `false`，检查点会以 `<recent-messages>` 文本引用近期对话；本插件默认把它设为 `true`，让 `keepRecentTokens`（以及直接的 `retainTokens` / `retainRatio`）继续保留原文尾部。显式配置 `retainTail: false` 可改用内置的引用形式，此时 `keepRecentTokens` 不再生效，改用 `quoteRatio` / `quoteTokens` 控制引用大小。
 
 **提醒位置无配置项。** 它就是压缩阈值：到阈值时提醒，压缩等模型写完再发生。想更早被提醒，就把 `thresholdTokens` 设低。
 
@@ -130,7 +132,7 @@ dsh plugin --profile <profile> add "github:sqzw-x/dsh-plugins#path:packages/dsh-
 
 组合包含两行 patch：停用配置层级的 `compaction-basic`，挂载本包。
 
-**支持的 DSH 版本**：0.2.1-rc.2 起的 0.2.x，以及 0.3.x 整条线（已验证 0.2.3-alpha.4、0.3.0-alpha.1、0.3.0-rc.1）。版本门槛写在 `engines.dsh`，DSH 会据此决定是否拒装。
+**支持的 DSH 版本**：0.2.1-rc.2 起的 0.2.x，以及 0.3.x、0.4.x 整条线（已验证 0.2.3-alpha.4、0.3.0-alpha.1、0.3.0-rc.1、0.4.0-rc.1）。版本门槛写在 `engines.dsh`，DSH 会据此决定是否拒装。
 
 **DSH 0.2.3 起压缩后端在 Agent preset 里**（`presets/*.patch.yml` 的 `compaction` 组，带 `isolate: { compaction: true }`）。那一层是 preset 私有的 realm，profile 或 bundle 的 patch 既改不到、也看不到；本包不会要求你改 preset——挂载后首次见到某个会话时，它会通过 `agentPresets.serviceFor(agent, 'compaction')` 接管该 preset 已经挂好的后端，因此压力压缩、`/compact`、上下文溢出恢复读到的都是同一份静态滚动。preset 挂的是别的压缩实现时保持原样（只做提醒，不接管）。
 

@@ -9,7 +9,7 @@ README 只讲怎么用。这里讲为什么——阈值怎么算出来的、字�
 | 符号 | 含义 | 从哪来 |
 |---|---|---|
 | `contextWindow` | **模型声明的上下文总容量**，输入与输出共用 | 由适配器声明，运行时解析。1M 模型即 1,000,000 |
-| `reservedCompletionTokens` | **为本次回复预留的输出 token** | 本次请求信封里的输出上限。声明了 `maxTokens` 的适配器（pi-ai 供应商就是）会填满整段额度，可达窗口的四成——**不可忽略** |
+| `reservedCompletionTokens` | **为本次回复预留的输出 token**（仅 DSH 0.2/0.3 参与阈值公式） | 本次请求信封里的输出上限。声明了 `maxTokens` 的适配器（pi-ai 供应商就是）会填满整段额度，可达窗口的四成 |
 
 `contextWindow` 是**模型**的属性。换模型，下面所有数都会变。
 
@@ -17,21 +17,21 @@ README 只讲怎么用。这里讲为什么——阈值怎么算出来的、字�
 
 | 符号 | 算式 | 含义 |
 |---|---|---|
-| `M` | `contextWindow − reservedCompletionTokens` | 真正能放对话内容的量 |
+| `M` | 0.4+：`contextWindow`；0.2/0.3：`contextWindow − reservedCompletionTokens` | 用来算阈值上限的容量 |
 | `B` | `M − 预留` | 允许对话涨到的上限。预留默认 `max(15% × 窗口, 16384)` |
 
 预留用 `reserveTokens` 配置，留空即上式。它只做一件事：让压缩**低于**窗口物理上限，留出余量。
 
 `B` 是**天花板**，不是摆设：对话不可能涨过 `M`，所以任何高于 `B` 的目标都会落到 `B` 上。触发点的高于 `B` 的那部分不存在，提前量最多一个「预留」。
 
-> 只写比例（`thresholdTokens: -1`）时不走锁定，`预留` 取内置压缩自己的 `headroomTokens`（留空 65,536）；显式设置 `reserveTokens` 时两种写法都走同一个值。要两种写法完全一致，就显式设置它。
+> 只写比例（`thresholdTokens: -1`）时不走锁定，`预留` 取内置压缩自己的 `headroomTokens`（0.4 起留空 32,768，0.3 及更早 65,536）；显式设置 `reserveTokens` 时两种写法都走同一个值。要两种写法完全一致，就显式设置它。
 
 ### 第二步：压缩阈值——两种写法，绝对值优先
 
 | 配置写法 | 压缩阈值 |
 |---|---|
 | `thresholdTokens: 450000` | `min(450,000, B)`。窗口在运行时折算出比例，换模型也是 450K |
-| `thresholdTokens: -1`（默认）+ `thresholdRatio: 0.8` | `floor(min(窗口 × 0.8, B))` → 1M 窗口是 **800,000** |
+| `thresholdTokens: -1`（默认）+ `thresholdRatio: 0.9` | `floor(min(窗口 × 0.9, B))` → 1M 窗口是 **900,000**（0.3 及更早默认 0.8 → 800,000） |
 
 绝对值还受一道保护：**若它 ≥ `窗口 − 预留`**（永远触发不了），自动退到 `B`。
 
@@ -43,7 +43,7 @@ README 只讲怎么用。这里讲为什么——阈值怎么算出来的、字�
 
 该值只是**预算**，实际保留量只会更大：裁剪以整条消息为单位，切点还需向旧一侧移动以满足 tool-call/tool-result 配对。因此实际保留的是「不超预算的最大整消息后缀」。
 
-> 若显式设了 DSH 内置压缩的 `retainTokens` / `retainRatio`，则它们优先。
+> 若显式设了 DSH 内置压缩的 `retainTokens` / `retainRatio`，则它们优先。DSH 0.4 起内置压缩新增 `retainTail`（默认 `false`，改用 `<recent-messages>` 引用），本插件默认把它设为 `true` 以保持原文尾部；显式设 `retainTail: false` 则切换到引用形式。
 
 ### 第四步：提醒位置——就是压缩阈值
 
@@ -83,24 +83,24 @@ enabled 且 tokens ≥ 压缩阈值
 | 量 | 算式 | 值 |
 |---|---|---|
 | 预留 | max(1,000,000 × 15%, 16384) | 150,000 |
-| `M` | 1,000,000 − 393,216 | 606,784 |
-| `B` | 606,784 − 150,000 | 456,784 |
+| `M` | 1,000,000（0.4+；0.2/0.3 为 606,784） | 1,000,000 / 606,784 |
+| `B` | 1,000,000 − 150,000（0.4+） | 850,000 |
 | 压缩阈值 | `min(450,000, B)` | **450,000** |
 | 保留量 | 默认 | **20,000** |
 | 提醒点 | = 压缩阈值 | **450,000** |
 | 单次压缩量 | 450,000 − 20,000 | 430,000 |
 
-这里的输出预留取 393,216（pi-ai 供应商声明 `maxTokens` 后的量级）。若目标设为 500,000，`B` 只剩 456,784，实际会落在 **456,784** 上——早 43,216，恰好在预留之内。把 `reserveTokens: 32000` 显式设小，`B` 抬到 574,784，500,000 就能精确命中。
+这里的输出预留取 393,216（pi-ai 供应商声明 `maxTokens` 后的量级）。DSH 0.4 起目标 500,000 可以精确命中；在 0.2/0.3 上 `B` 只有 456,784，实际会落在 **456,784** 上——早 43,216。把 `reserveTokens: 32000` 显式设小，0.2/0.3 的 `B` 抬到 574,784，500,000 也能命中。
 
-全默认（`thresholdTokens: -1`）时压缩阈值回落到 `min(窗口 × 0.8, B)`，1M 窗口即 800,000，提醒点也是 800,000。
+全默认（`thresholdTokens: -1`）时压缩阈值回落到 `min(窗口 × 0.9, B)`，0.4 的 1M 窗口即 900,000，提醒点也是 900,000。
 
-**砍掉预告档后腾出的余量。** 到阈值时窗口还会继续增长，而压缩要等模型写完。可用的余量是 `窗口 − 压缩阈值`：1M 窗口约 200,000，200k 与 128k 窗口都是 65,536（由 `headroomTokens` 默认值决定）。推迟上限 4 次是照着这个余量定的粗估——每步常规消耗 2k–20k token。小窗口若实测吃紧，再改成按剩余余量自适应。
+**砍掉预告档后腾出的余量。** 到阈值时窗口还会继续增长，而压缩要等模型写完。可用的余量是 `窗口 − 压缩阈值`：0.4 的默认值（`thresholdRatio: 0.9`、`headroomTokens: 32768`）下，1M 窗口约 100,000，200k 约 32,768，128k 约 29,696。推迟上限 4 次是照着这个余量定的粗估——每步常规消耗 2k–20k token。小窗口若实测吃紧，再改成按剩余余量自适应。
 
 ### 三个易错点
 
 1. **提醒位置不可单独调整。** 它就是压缩阈值。想更早被提醒只有一条路：把 `thresholdTokens` 设低（但那也意味着更早压缩）。
 2. **压缩阈值的绝对值不受模型影响。** 窗口在运行时解析后折算，故 200K 与 1M 模型都落在配置值上；仅当该值 ≥ 窗口时退让。
-3. **`reserveTokens` 是压缩阈值下方的余量，和输出预留各自独立。** 两者都从同一个窗口里扣，但含义不同：输出预留是给本次回复的额度，余量是给"判定之后到下一条请求之间"的增长留的空。**余量绝不能从目标反推**——写成 `窗口 − 目标` 就等于把输出预留又扣了一遍，450,000 会掉到 `450,000 − 输出预留`。
+3. **`reserveTokens` 是压缩阈值下方的余量。** DSH 0.4 起阈值公式为 `min(目标, 窗口 − 余量)`；0.2/0.3 还会从第二道上限里再扣输出预留。**余量绝不能从目标反推**（`窗口 − 目标`）：在旧宿主上会把输出预留扣两遍，在 0.4 上也会让第二道上限失去独立含义。
 
 ## 边界内容分两支：静态投影 / 内置摘要
 
@@ -117,7 +117,7 @@ enabled 且 tokens ≥ 压缩阈值
 
 **空笔记本不算「没有」。** `context_notes { text: "" }` 是一次 revision，表示模型明确判断「这里没什么要记的」；只有从来没写过才回退。测试 `an empty notebook still counts as a notebook` 锁住这条。
 
-**失败的摘要照旧失败。** 回退分支不吞异常：内置压缩本来就有 `compaction/summary-error` 恢复钩子和 `compactionRetries` 重试，吞掉异常反而会让调用方提交一个空 checkpoint。
+**失败的摘要照旧失败。** 回退分支不吞异常：内置压缩本有 `compaction/summary-error` 恢复钩子（0.3 及更早还有 `compactionRetries` 重试），吞掉异常反而会让调用方提交一个空 checkpoint。
 
 ## 从 DSH 0.2.3 起：被替换的后端在 preset 里
 
@@ -135,7 +135,7 @@ enabled 且 tokens ≥ 压缩阈值
 
 一条刻意不踩的边界：preset 挂的是**别的**压缩实现时不接管。`summarize` 是 `BasicCompactionEngine` 的事实、不是 `ctx.compaction` 接口的事实，换一个陌生类的原型会替掉本插件复现不了的行为；这种组合退回「提醒照旧量、界面照旧可见，但不替换」。
 
-**接管时读一次内置字段**（`auto` / `thresholdRatio` / `headroomTokens` / `retainRatio` / `retainTokens` / `maxTokens` / `compactionRetries` / `maxOverflowRetries` / `modelPolicies`）：它们是普通值，本来就要重启才生效；接管之后不再重读，与「只能改配置文件并重启」的既有约定一致。
+**接管时读一次内置字段**（`auto` / `thresholdRatio` / `headroomTokens` / `retainTail` / `retainRatio` / `retainTokens` / `maxTokens` / `maxOverflowRetries` / `modelPolicies` 等，取其 schema 中自带的字段）：它们是普通值，本来就要重启才生效；接管之后不再重读，与「只能改配置文件并重启」的既有约定一致。
 
 ## 字段怎么流到 DSH 内置压缩
 
@@ -143,7 +143,7 @@ DSH 内置压缩严格校验配置：不认识的键直接拒绝。所以本插�
 
 | 插件字段 | → 内置字段 | 说明 |
 |---|---|---|
-| `keepRecentTokens` | `retainTokens` | 同为绝对值、同样的 `< 压缩阈值` 约束；保留逻辑仍由内置实现执行 |
+| `keepRecentTokens` | `retainTokens` + 默认 `retainTail: true` | 同为绝对值、同样的 `< 压缩阈值` 约束；0.4 起必须开启 `retainTail` 才会真正保留原文，保留逻辑仍由内置实现执行 |
 | `reserveTokens` | `headroomTokens` | 同一个"从压缩阈值往下留多少"的量 |
 | `thresholdTokens` | （不翻译） | 绝对值需要模型窗口，而构造时窗口未知；改为在每轮开始时锁定 |
 
@@ -157,7 +157,7 @@ DSH 内置压缩严格校验配置：不认识的键直接拒绝。所以本插�
 2. 它在此已 `await` 到窗口（提醒逻辑本来就要用）；
 3. 拿到窗口后换掉内置压缩的配置对象——比例设为 `压缩阈值 / 窗口`，`headroomTokens` 设为**那个固定的预留**（`reserveTokens`，留空即 `max(15% × 窗口, 16384)`）。
 
-**为什么不是 `窗口 − 压缩阈值`。** 内置压缩的阈值是两道上限取小：`min(窗口 × 比例, M − headroomTokens)`。把 `headroomTokens` 写成 `窗口 − 目标`，第二道就变成 `目标 − reservedCompletionTokens`——输出预留被扣了两次。1M 窗口、输出预留 393,216、目标 450,000 时，实际触发点是 **56,784**（窗口的 5.7%），而不是 450,000。写固定的预留，阈值就是 `min(目标, M − 预留)`：要么精确命中目标，要么如实退到窗口装得下的最晚一点，提前量不超过一个预留。
+**为什么不是 `窗口 − 压缩阈值`。** 内置压缩的阈值是两道上限取小：DSH 0.4 为 `min(窗口 × 比例, 窗口 − headroomTokens)`，0.2/0.3 的第二道还要再扣输出预留。把 `headroomTokens` 写成 `窗口 − 目标`，在旧宿主上第二道会变成 `目标 − reservedCompletionTokens`——输出预留被扣了两次（1M 窗口、输出预留 393,216、目标 450,000 时实际触发点只有 **56,784**）；在 0.4 上则让第二道失去独立意义。写固定的预留，阈值就是 `min(目标, 窗口 − 预留)`（旧宿主再扣输出预留）：要么精确命中目标，要么如实退到窗口装得下的最晚一点，提前量不超过一个预留。
 
 内置压缩的三条路径（自动压力、手动 `/compact`、溢出恢复）都读这个对象，所以三条都生效。
 
@@ -167,14 +167,14 @@ DSH 内置压缩严格校验配置：不认识的键直接拒绝。所以本插�
 
 这些字段不出现在设置页：
 
-`auto` / `thresholdRatio` / `headroomTokens` / `retainRatio` / `retainTokens` / `maxTokens` / `summarizationProvider` / `summarizationModel` / `compactionRetries` / `maxOverflowRetries` / `modelPolicies`
+`auto` / `thresholdRatio` / `headroomTokens` / `retainTail` / `retainRatio` / `retainTokens` / `maxTokens` / `summarizationProvider` / `summarizationModel` / `maxOverflowRetries` / `modelPolicies`
 
 两个原因，都是刻意的：
 
 1. **它们不出现在表单里。** 设置服务只渲染有 volatile 祖先的字段，普通字段被当作「普通配置」排除。我们在 `schema.ts` 里把内置压缩的 schema 原样铺开、**没有**标 volatile。
 2. **即使改了也不会立刻生效。** 内置压缩在构造时就把这些配置解析进自己的 `this.config`，之后不再重读；而 volatile 提交不会重新构造实例。
 
-把它们标成 volatile 会更糟：内置压缩按**值**读这些字段（`config.headroomTokens ?? 65536`），拿到句柄会让它的算术出错、并在挂载时被 `validateKeys` 拒绝。
+把它们标成 volatile 会更糟：内置压缩按**值**读这些字段（`config.headroomTokens ?? 32768`），拿到句柄会让它的算术出错、并在挂载时被 `validateKeys` 拒绝。
 
 ## 其它实现细节
 

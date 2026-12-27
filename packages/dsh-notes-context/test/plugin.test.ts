@@ -615,6 +615,28 @@ test('baseEngineConfig forwards user-set base knobs as plain values, excluding v
   }
 })
 
+test('baseEngineConfig keeps the verbatim tail default when DSH 0.4 exposes retainTail', () => {
+  if (!('retainTail' in BasicCompactionEngine.Config.dict)) return
+  const base = baseEngineConfig(notesConfig())
+  assert.equal(base.retainTail, true, 'keepRecentTokens must stay effective on 0.4')
+  assert.equal(base.retainTokens, 20000)
+  const optedOut = baseEngineConfig(notesConfig({ retainTail: false }))
+  assert.equal(optedOut.retainTail, false, 'an explicit profile choice wins')
+})
+
+test('pressure thresholds follow the host formula: 0.4 ignores output reservation, older hosts deduct it', async () => {
+  const mod = await import('../lib/index.js')
+  const modern = { thresholdRatio: 0.9, headroomTokens: 32_768 }
+  const legacy = { ...modern, deductsOutputReservation: true }
+  assert.equal(mod.resolveThresholdTokens(modern, 1_000_000, 400_000), 900_000)
+  assert.equal(mod.resolveThresholdTokens(legacy, 1_000_000, 400_000), 567_232)
+
+  const modernSource = mod.asPressurePolicySource({ thresholdRatio: 0.9, headroomTokens: 32_768, retainTail: false })
+  assert.equal(modernSource.deductsOutputReservation, false)
+  const legacySource = mod.asPressurePolicySource({ thresholdRatio: 0.8, headroomTokens: 65_536 })
+  assert.equal(legacySource.deductsOutputReservation, true)
+})
+
 // ---------------------------------------------------------------- history search
 
 /**

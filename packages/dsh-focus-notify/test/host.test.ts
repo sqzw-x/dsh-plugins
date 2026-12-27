@@ -34,8 +34,8 @@ class SplitUiSessionService extends Service {
 
 /** Stand-in for `@deepseek-ai/dsh-client-ui-session-status`, the 0.2.3+ provider. */
 class UiSessionStatusService extends Service {
-  constructor(ctx, statusStore) {
-    super(ctx, 'uiSession.sessionStatus')
+  constructor(ctx, statusStore, serviceName = 'uiSession:sessionStatus') {
+    super(ctx, serviceName)
     this.getSnapshot = () => statusStore.getSnapshot()
     this.subscribe = (listener) => statusStore.subscribe(listener)
   }
@@ -127,7 +127,7 @@ test('真实 cordis 宿主：__dshFocusNotify.open() 走同一条路', async () 
  * when the status table is a *sibling* row, which is how the Harness page
  * composes `ui-session` and `ui-session-status`.
  */
-async function fiberHost({ splitStatus }) {
+async function fiberHost({ splitStatus, statusServiceName = 'uiSession:sessionStatus' }) {
   const root = new Context()
   const opened = []
   const host = createHost({
@@ -145,7 +145,7 @@ async function fiberHost({ splitStatus }) {
         ctx.plugin({
           name: 'ui-session-status',
           apply: (fiber) => {
-            new UiSessionStatusService(fiber, statusStore)
+            new UiSessionStatusService(fiber, statusStore, statusServiceName)
           },
         })
       }
@@ -176,13 +176,19 @@ async function fiberHost({ splitStatus }) {
   return { opened, host }
 }
 
-test('0.2.3+ 真实 cordis 宿主：状态表由兄弟行提供，插件照常绑定', async () => {
+test('0.4 真实 cordis 宿主：状态表由兄弟行提供，插件照常绑定', async () => {
   const { host } = await fiberHost({ splitStatus: true })
   assert.equal(host.api.debug().bound.sessionStatus, true, '独立服务被解析到')
   assert.equal(host.api.debug().bound.sessionList, true)
 
   host.publishStatus({ 's-other': { running: true, pendingInteraction: wait('approval:fiber-split') } })
   assert.ok(host.last(), '别的会话的等待应该弹出来')
+  host.dispose()
+})
+
+test('0.3 真实 cordis 宿主：状态表以旧点号服务键提供，插件照常绑定', async () => {
+  const { host } = await fiberHost({ splitStatus: true, statusServiceName: 'uiSession.sessionStatus' })
+  assert.equal(host.api.debug().bound.sessionStatus, true, '旧点号服务键被解析到')
   host.dispose()
 })
 

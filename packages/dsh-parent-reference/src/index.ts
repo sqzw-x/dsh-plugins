@@ -63,6 +63,11 @@ export class ParentFileReferenceService extends LocalFileReferenceService {
    */
   override async list(agent: Agent, query: string, signal: AbortSignal): Promise<FileReferenceCandidate[]> {
     if (!looksLikeParentQuery(query)) return super.list(agent, query, signal)
+    /* DSH 0.4's stock provider can read a workspace on a remote execution
+     * host. This extension reads the local filesystem directly, so when the
+     * Session selected a remote host leave the query to the stock provider
+     * instead of resolving paths against the wrong machine. */
+    if (this.ctx.workingDirectory.host(agent.session) !== undefined) return super.list(agent, query, signal)
     const root = await this.ctx.workingDirectory.ensure(agent, signal)
     const listing = resolveParentQuery(root, query)
     if (listing === undefined) return super.list(agent, query, signal)
