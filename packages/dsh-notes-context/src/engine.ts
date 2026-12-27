@@ -71,8 +71,10 @@
  *
  * The band measurements below were taken against DSH 0.3, whose parent deducted
  * the routed output reservation and defaulted `headroomTokens` to 65536. DSH 0.4
- * removed that deduction and defaults `headroomTokens` to 32768, which only
- * widens the margin this guard cares about.
+ * removed that deduction and defaults `headroomTokens` to 32768; the guard
+ * itself is unchanged, and {@link projectionCap} still sizes from the shadowed
+ * messages rather than the full request input so the comparison stays honest
+ * on small windows and in quote mode.
  *
  * So the guard is reachable only once the shadowed span itself becomes tiny — and
  * the parent's fixed `headroomTokens` (65536) makes that a narrow band rather
@@ -194,7 +196,12 @@ import type { ContentBlock, Message, RequestMessage, TokenUsage, ToolSchema } fr
 /* Type-only, erased at build time: loads `dsh-token-meter`'s `Context`
  * augmentation so `ctx.tokenMeter` is typed here too. */
 import type {} from '@deepseek-ai/dsh-token-meter'
-import { baseEngineConfig, resolveReserveTokens, type Config as NotesLiveConfig } from './config.ts'
+import {
+  baseEngineConfig,
+  DEFAULT_KEEP_RECENT_TOKENS,
+  resolveReserveTokens,
+  type Config as NotesLiveConfig,
+} from './config.ts'
 import { decideHold } from './hold.ts'
 import type { ArmedHold } from './hold.ts'
 import { notebookBlock } from './inject.ts'
@@ -205,12 +212,10 @@ import { scopedCompactionFor } from './preset.ts'
  * Structural mirror of the parent's `SummarizationInput`
  * (`dsh-compaction-basic/lib/types/summarizer.d.ts:20-25`).
  *
- * Declared here because the type is genuinely unnameable from outside the
- * package: the entry point imports it without re-exporting it
- * (`lib/types/index.d.ts:13`), and the exports map exposes no
- * `./lib/types/summarizer` subpath while `files` ships no `src/`
- * (`dsh-compaction-basic/package.json`). Nothing here is guessed — the shape
- * is transcribed from that declaration, and the `override` on
+ * Declared here because the package root does not re-export the type
+ * (`lib/types/index.d.ts:13`). The package does ship its source and expose
+ * `./src/*`, but that is not its public type contract. Nothing here is guessed
+ * — the shape is transcribed from the declaration, and the `override` on
  * {@link NotesCompactionEngine.summarize} makes the compiler check this
  * signature against the parent's real one, so any drift in either direction is
  * a type error rather than a silent mismatch.
@@ -220,8 +225,13 @@ interface StaticSummarizationInput {
   readonly tools?: readonly ToolSchema[]
   /** The derived system head, when present, followed by the shadowed region in surface order. */
   readonly messages: readonly RequestMessage[]
-  /** Estimated tokens of tools and messages in one request (added by DSH 0.4). */
-  readonly inputTokens: number
+  /**
+   * Estimated tokens of tools and messages in one request (added by DSH 0.4).
+   * Optional because older parent typings lack it and this engine does not use
+   * it to size the notebook projection: it includes tools and the request-scale
+   * factor, not the shadowed span the parent's shrink guard compares against.
+   */
+  readonly inputTokens?: number
 }
 
 /**
@@ -296,6 +306,38 @@ const HOLD_MAX_DEFERS = 4
 
 /** Appended after a notebook truncated to a configured cap below the byte bound. */
 const TRUNCATION_NOTE = `\n[notebook truncated to the configured summary cap; read ${CONTEXT_NOTES_TOOL_NAME} for the full text]`
+
+/** Whether a value is a non-array object record. */
+function isPolicyRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** Whether a policy value is an empty array/object — the parent schema's default shape. */
+function isEmptyPolicyCollection(value: unknown): boolean {
+  if (Array.isArray(value)) return value.length === 0
+  return isPolicyRecord(value) && Object.keys(value).length === 0
+}
+
+/**
+ * Whether a preset-resolved parent policy carries retention tuning that differs
+ * from the stock defaults.
+ *
+ * A stock 0.4 preset resolves the quote-mode defaults (`retainTail: false`,
+ * `retainRatio: 0.16`, `quoteRatio: 0.16`, `quoteTokens: 32768`). Those are the
+ * values this plugin's default tail-retaining contract is allowed to replace
+ * when its own row is silent. Any explicit-looking retention or quote tuning is
+ * preserved instead, because the resolved config no longer says which bare
+ * `retainTail: false` came from a stock default and which came from a profile.
+ */
+function presetRetentionTuned(config: Record<string, unknown>): boolean {
+  if (config['retainTail'] === true) return true
+  if (config['retainTokens'] !== undefined) return true
+  if (typeof config['retainRatio'] === 'number' && config['retainRatio'] !== 0.16) return true
+  if (typeof config['quoteRatio'] === 'number' && config['quoteRatio'] !== 0.16) return true
+  if (typeof config['quoteTokens'] === 'number' && config['quoteTokens'] !== 32768) return true
+  if (config['quoteBeforeSummary'] === true || config['includeFailedToolCalls'] === true) return true
+  return false
+}
 
 /**
  * The pressure policy fields one engine resolved for its routed target.
@@ -552,15 +594,17 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
    * or re-register the listener.
    *
    * @param config - the composed, already-resolved configuration holding live handles.
+   * @param adopted - whether this instance came from a preset takeover rather than
+   *   this plugin's own profile-level mount.
    */
-  attachNotes(config: NotesCompactionEngineConfig): void {
+  attachNotes(config: NotesCompactionEngineConfig, adopted = false): void {
     if (this.attached) return
     this.attached = true
     this.notes = config
     this.holds = new WeakMap()
     this.holdDefers = new WeakMap()
     this.lockedTarget = undefined
-    this.rebasePolicy(config)
+    this.rebasePolicy(config, adopted)
     this.ctx.on('session/event', (session, event) => {
       /* A boundary closes the window the hold belonged to. Clearing here — rather
        * than relying on the revision comparison alone — keeps a stale hold from
@@ -577,21 +621,43 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
    * Overlay this plugin's base knobs onto the instance's resolved policy.
    *
    * Starts from the policy the instance already resolved — the parent's own
-   * defaults plus whatever the composing row set — and applies only the knobs
-   * this plugin's row names, so no default is restated here and a preset row
-   * that tuned retention keeps its tuning where this row stays silent.
+   * defaults plus whatever the composing row set — and applies the plugin row's
+   * explicit knobs. When this row leaves retention silent, a preset whose
+   * retention or quote policy differs from the stock defaults keeps its tuning;
+   * a stock preset (including 0.4's default quoted-dialogue mode) receives this
+   * plugin's default tail-retaining policy. Empty collection defaults do not
+   * erase non-empty preset model policies or summary limits.
    * `retainRatio` and `retainTokens` are mutually exclusive at the parent
    * (`dsh-compaction-basic/src/config.ts:292-294`), and the merged object is
    * never re-validated, so the losing form is deleted rather than left beside
    * the winner.
    *
    * @param config - the composed configuration whose base keys this row owns.
+   * @param adopted - whether to preserve tuned preset retention when this row is silent.
    */
-  private rebasePolicy(config: NotesCompactionEngineConfig): void {
+  private rebasePolicy(config: NotesCompactionEngineConfig, adopted: boolean): void {
     const base = baseEngineConfig(config) as Record<string, unknown>
-    const next: Record<string, unknown> = { ...this.config, ...base }
-    if (base['retainTokens'] !== undefined) delete next['retainRatio']
-    else if (base['retainRatio'] !== undefined) delete next['retainTokens']
+    const current = this.config as unknown as Record<string, unknown>
+    const raw = config as unknown as Record<string, unknown>
+    const keepRecent = config.keepRecentTokens.get()
+    const explicitRetention =
+      typeof raw['retainTail'] === 'boolean' ||
+      raw['retainTokens'] !== undefined ||
+      raw['retainRatio'] !== undefined ||
+      keepRecent !== DEFAULT_KEEP_RECENT_TOKENS
+    const preservePresetRetention = adopted && !explicitRetention && presetRetentionTuned(current)
+    const next: Record<string, unknown> = { ...current }
+    for (const [key, value] of Object.entries(base)) {
+      if (preservePresetRetention && (key === 'retainTail' || key === 'retainTokens' || key === 'retainRatio')) {
+        continue
+      }
+      if (adopted && isEmptyPolicyCollection(value) && !isEmptyPolicyCollection(current[key])) continue
+      next[key] = value
+    }
+    const appliedRetainTokens = !preservePresetRetention && base['retainTokens'] !== undefined
+    const appliedRetainRatio = !preservePresetRetention && base['retainRatio'] !== undefined
+    if (appliedRetainTokens) delete next['retainRatio']
+    else if (appliedRetainRatio) delete next['retainTokens']
     /* The parent resolves this object once and then only reads it; freezing the
      * replacement keeps a stray write from silently changing the trigger. */
     ;(this as unknown as { config: unknown }).config = Object.freeze(next)
@@ -946,9 +1012,11 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
     agent: Agent,
     signal?: AbortSignal,
   ): Promise<StaticSummaryResult> {
-    /* `super.summarize` is declared on the parent and is reachable here because
-     * this class overrides it; the cast is unnecessary and the call is typed. */
-    return super.summarize(input, agent, signal)
+    /* 0.4's parent contract carries `inputTokens`; older hosts do not, and
+     * neither path reads it here (the parent's own summarizer only needs the
+     * messages). The cast keeps the 0.4 override signature satisfied without
+     * making this mirror require a field old hosts never supply. */
+    return super.summarize(input as StaticSummarizationInput & { readonly inputTokens: number }, agent, signal)
   }
 
   /**
@@ -983,14 +1051,18 @@ export class NotesCompactionEngine extends BasicCompactionEngine {
    * a wide margin; a normal rollover shadows hundreds of thousands of tokens, so
    * this never fires for an ordinary notebook.
    *
+   * Sizes from the replayed shadowed messages, not from the parent's
+   * `input.inputTokens`: that request total also includes tool schemas and an
+   * input-scale factor, so using it would overstate the span the parent's
+   * shrink guard compares the checkpoint against (especially on small windows
+   * or in quote mode).
+   *
    * @param input - the replayed conversation the parent priced.
    * @returns the character cap to apply.
    */
   private projectionCap(input: StaticSummarizationInput): number {
     const configured = this.notes.notebookSummaryMaxChars.get()
-    const shadowedTokens = Number.isFinite(input.inputTokens)
-      ? input.inputTokens
-      : this.estimateInputTokens(input.messages)
+    const shadowedTokens = this.estimateInputTokens(input.messages)
     if (shadowedTokens === undefined) return configured
     // One third of the input, less the frame (preamble, tags, warning block),
     // converted at the estimator's own 4 characters per token.

@@ -135,7 +135,7 @@ enabled 且 tokens ≥ 压缩阈值
 
 一条刻意不踩的边界：preset 挂的是**别的**压缩实现时不接管。`summarize` 是 `BasicCompactionEngine` 的事实、不是 `ctx.compaction` 接口的事实，换一个陌生类的原型会替掉本插件复现不了的行为；这种组合退回「提醒照旧量、界面照旧可见，但不替换」。
 
-**接管时读一次内置字段**（`auto` / `thresholdRatio` / `headroomTokens` / `retainTail` / `retainRatio` / `retainTokens` / `maxTokens` / `maxOverflowRetries` / `modelPolicies` 等，取其 schema 中自带的字段）：它们是普通值，本来就要重启才生效；接管之后不再重读，与「只能改配置文件并重启」的既有约定一致。
+**接管时读一次内置字段**（`auto` / `thresholdRatio` / `headroomTokens` / `retainTail` / `retainRatio` / `retainTokens` / `maxTokens` / `maxOverflowRetries` / `modelPolicies` 等，取其 schema 中自带的字段）：它们是普通值，本来就要重启才生效；接管之后不再重读，与「只能改配置文件并重启」的既有约定一致。本插件行未显式给出保留字段时，接管会发现 preset 已明显调过保留/引用策略并保持它；仍处于默认 `retainTail: false` 引用策略的 preset 才套用插件的原文尾部默认。空数组/空对象默认值不会清掉 preset 已有的 `modelPolicies` 或摘要限制。
 
 ## 字段怎么流到 DSH 内置压缩
 
@@ -147,7 +147,7 @@ DSH 内置压缩严格校验配置：不认识的键直接拒绝。所以本插�
 | `reserveTokens` | `headroomTokens` | 同一个"从压缩阈值往下留多少"的量 |
 | `thresholdTokens` | （不翻译） | 绝对值需要模型窗口，而构造时窗口未知；改为在每轮开始时锁定 |
 
-**显式设置的内置字段优先**：这些插件字段带默认值，若不加此规则，从未设置过 `retainTokens` 的配置会被默认值覆盖。
+**显式设置的内置字段优先**：这些插件字段带默认值，若不加此规则，从未设置过 `retainTokens` 的配置会被默认值覆盖。插件行显式给出的字段同样优先于被接管的 preset；preset 的非默认保留/引用调优只在本插件行静默时保留。
 
 ### 绝对值的压缩阈值是怎么锁定的
 

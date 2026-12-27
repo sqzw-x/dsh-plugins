@@ -164,6 +164,12 @@ text block instead of retaining raw messages; this plugin defaults it to `true` 
 meaning. Set `retainTail: false` explicitly to use the built-in quoted form; then
 `keepRecentTokens` has no effect and `quoteRatio` / `quoteTokens` bound the quote.
 
+**When taking over a preset**: explicit policy fields on this plugin's row win. When the
+row leaves retention silent, a preset whose retention or quote policy is clearly tuned (for
+example `retainTail: true`, or custom `retainRatio` / `retainTokens` / `quote*`) keeps
+that tuning; a preset still using the stock `retainTail: false` quote policy receives this
+plugin's raw-tail default. The default rollover template wording fits both layouts.
+
 **The reminder position has no key.** It IS the trigger: the ask goes out when the trigger
 is reached, and compaction waits for the write. To be asked earlier, lower
 `thresholdTokens`.

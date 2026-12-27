@@ -80,7 +80,7 @@ export function adoptNotesBackend(
   if (!(service instanceof BasicCompactionEngine)) return undefined
   const engine = service as NotesCompactionEngine
   Object.setPrototypeOf(engine, NotesCompactionEngine.prototype)
-  engine.attachNotes(config)
+  engine.attachNotes(config, true)
   /* `ctx` is a protected `Service` member; the log line goes through the
    * instance's own context so it lands in the preset row's fiber logger. */
   ;(engine as unknown as { ctx: Context }).ctx.logger.info(

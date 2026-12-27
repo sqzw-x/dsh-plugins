@@ -622,6 +622,7 @@ test('baseEngineConfig keeps the verbatim tail default when DSH 0.4 exposes reta
   assert.equal(base.retainTokens, 20000)
   const optedOut = baseEngineConfig(notesConfig({ retainTail: false }))
   assert.equal(optedOut.retainTail, false, 'an explicit profile choice wins')
+  assert.equal('retainTokens' in optedOut, false, 'keepRecentTokens is unused without the raw tail')
 })
 
 test('pressure thresholds follow the host formula: 0.4 ignores output reservation, older hosts deduct it', async () => {
@@ -1311,6 +1312,22 @@ test('an empty notebook still counts as a notebook', async () => {
   assert.equal(result.llmStreamCall, undefined)
 })
 
+test('notebook projection sizing uses the shadowed messages, not request inputTokens', async () => {
+  const { ctx, engine } = newEngine()
+  ctx.provide('tokenMeter', { estimateMessage: () => 300_000 })
+  const session = newSession('projection-cap-1')
+  const notebook = 'NOTE-' + 'n'.repeat(4000)
+  await writeNotebook(session, notebook, writeOptions())
+  const result = await engine.summarizeForTest(
+    {
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'x'.repeat(100) }] }],
+      inputTokens: 1,
+    },
+    { session },
+  )
+  assert.equal(result.summary[0].text.includes(notebook), true, 'inputTokens=1 must not force a zero cap')
+})
+
 // ---------------------------------------------------------------- preset-owned backend
 //
 // Since DSH 0.2.3 a preset composes its own compaction backend inside an
@@ -1321,10 +1338,10 @@ test('an empty notebook still counts as a notebook', async () => {
 // the takeover re-points a live instance rather than constructing a new one.
 
 /** A context that hosts a session store plus one plain parent-class backend. */
-function newBaseBackend() {
+function newBaseBackend(config = {}) {
   const ctx = withSessionProjections(new Context())
   const store = new SessionStore(ctx)
-  const backend = new BasicCompactionEngine(ctx, {})
+  const backend = new BasicCompactionEngine(ctx, config)
   return { ctx, store, backend }
 }
 
@@ -1368,6 +1385,44 @@ test('a preset-scoped backend becomes this plugin’s engine in place', async ()
   assert.equal(result.llmStreamCall, undefined)
   assert.equal(result.summary[0].text.includes('ADOPTED NOTEBOOK'), true)
   assert.equal(result.summary[0].text.includes(DEFAULT_ROLLOVER_TEMPLATE), true)
+})
+
+test('adopting a preset preserves tuned retention when this row stays silent', () => {
+  const quotePreset = newBaseBackend({ retainTail: false, quoteTokens: 1234 }).backend
+  const adoptedQuote = adoptNotesBackend(quotePreset, notesConfig())
+  assert.equal(adoptedQuote.config.retainTail, false, 'an explicitly tuned preset quote mode stays')
+  assert.equal(adoptedQuote.config.quoteTokens, 1234)
+  assert.equal(adoptedQuote.config.retainTokens, undefined, 'the plugin tail default must not replace it')
+
+  const ratioPreset = newBaseBackend({ retainTail: true, retainRatio: 0.2 }).backend
+  const adoptedRatio = adoptNotesBackend(ratioPreset, notesConfig())
+  assert.equal(adoptedRatio.config.retainTail, true)
+  assert.equal(adoptedRatio.config.retainRatio, 0.2, 'a tuned ratio stays instead of 20000 tokens')
+  assert.equal(adoptedRatio.config.retainTokens, undefined)
+
+  const defaultPreset = newBaseBackend().backend
+  const adoptedDefault = adoptNotesBackend(defaultPreset, notesConfig())
+  assert.equal(adoptedDefault.config.retainTail, true, 'a stock 0.4 preset gets the plugin tail default')
+  assert.equal(adoptedDefault.config.retainTokens, 20000)
+
+  const policyPreset = newBaseBackend({
+    modelPolicies: [{ provider: 'p', model: 'm', thresholdRatio: 0.5 }],
+  }).backend
+  const adoptedPolicy = adoptNotesBackend(policyPreset, notesConfig())
+  assert.equal(adoptedPolicy.config.modelPolicies.length, 1, 'empty row defaults do not erase preset policies')
+})
+
+test('an explicit plugin-row retention choice wins over preset tuning', () => {
+  const preset = newBaseBackend({ retainTail: true, retainRatio: 0.2 }).backend
+  const optedOut = adoptNotesBackend(preset, notesConfig({ retainTail: false }))
+  assert.equal(optedOut.config.retainTail, false)
+  const overridden = adoptNotesBackend(
+    newBaseBackend({ retainTail: false, quoteTokens: 1234 }).backend,
+    notesConfig({ keepRecentTokens: 12345 }),
+  )
+  assert.equal(overridden.config.retainTail, true)
+  assert.equal(overridden.config.retainTokens, 12345)
+  assert.equal(overridden.config.retainRatio, undefined)
 })
 
 test('an adopted backend honours the hold this plugin arms', async () => {
@@ -1429,11 +1484,11 @@ test('the profile engine stands down for an Agent that has its own backend', asy
  *
  * @returns the pre-step driver plus the armed-hold flag the fake backend tracks.
  */
-function newReminderHarness() {
+function newReminderHarness(options = {}) {
   const ctx = new Context()
   const backend = {
     armed: false,
-    config: { thresholdRatio: 0.4, headroomTokens: 65_536 },
+    config: options.backendConfig ?? { thresholdRatio: 0.4, headroomTokens: 65_536, retainTail: false },
     armHold() {
       this.armed = true
     },
@@ -1444,7 +1499,7 @@ function newReminderHarness() {
       this.armed = false
     },
   }
-  ctx.provide('tokenMeter', { measure: () => ({ totalTokens: 500_000 }) })
+  ctx.provide('tokenMeter', { measure: () => ({ totalTokens: options.totalTokens ?? 500_000 }) })
   ctx.provide('llm', {
     resolveModelInfo: async () => ({ context: { contextWindow: 1_000_000 }, defaultMaxTokens: 0 }),
   })
@@ -1453,7 +1508,9 @@ function newReminderHarness() {
   const session = {
     seq: 0,
     readEvents: async () => [],
-    requestHeader: () => ({ config: { provider: 'p', model: 'm', maxTokens: 1000 } }),
+    requestHeader: () => ({
+      config: { provider: 'p', model: 'm', maxTokens: options.maxTokens ?? 1000 },
+    }),
     surface: { contentGeneration: 0, nodes: [] },
   }
   const preStep = (step, messages = []) =>
@@ -1473,6 +1530,24 @@ test('a due reminder lands on a later step even when the base decision has no me
   const decision = await preStep(5)
   assert.equal(decision.messages.length, 1)
   assert.match(decision.messages[0].content[0].text, /Your context is over the rollover threshold/)
+})
+
+test('the reminder threshold follows the host generation: 0.4 ignores the output reservation', async () => {
+  const modern = newReminderHarness({
+    backendConfig: { thresholdRatio: 0.95, headroomTokens: 32_768, retainTail: false },
+    totalTokens: 700_000,
+    maxTokens: 400_000,
+  })
+  // 0.4 threshold = min(950000, 1000000 - 32768) = 950000, so 700k is below it.
+  assert.equal((await modern.preStep(5)).messages.length, 0)
+
+  const legacy = newReminderHarness({
+    backendConfig: { thresholdRatio: 0.95, headroomTokens: 32_768 },
+    totalTokens: 700_000,
+    maxTokens: 400_000,
+  })
+  // 0.3 threshold = min(950000, 1000000 - 400000 - 32768) = 567232, so 700k is due.
+  assert.equal((await legacy.preStep(5)).messages.length, 1)
 })
 
 test('an empty turn-opening decision declines the reminder and rolls its plan back', async () => {

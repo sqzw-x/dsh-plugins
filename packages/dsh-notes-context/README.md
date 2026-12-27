@@ -103,6 +103,8 @@ context_history { query: "needle", scope: "tool_result" } → 只搜工具输出
 
 **保留原文还是引用近期对话（DSH 0.4）**：0.4 的内置压缩新增 `retainTail`，默认 `false`，检查点会以 `<recent-messages>` 文本引用近期对话；本插件默认把它设为 `true`，让 `keepRecentTokens`（以及直接的 `retainTokens` / `retainRatio`）继续保留原文尾部。显式配置 `retainTail: false` 可改用内置的引用形式，此时 `keepRecentTokens` 不再生效，改用 `quoteRatio` / `quoteTokens` 控制引用大小。
 
+**接管 preset 时**：本插件行显式配置的策略字段优先；本行未配置保留字段时，若接管到的 preset 已明显调过保留/引用策略（例如 `retainTail: true`、自定义的 `retainRatio` / `retainTokens` / `quote*`），则保持 preset 的调优；仍使用默认 `retainTail: false` 引用策略的 preset 会套用本插件的原文尾部默认。默认滚动模板的措辞对两种形式都成立。
+
 **提醒位置无配置项。** 它就是压缩阈值：到阈值时提醒，压缩等模型写完再发生。想更早被提醒，就把 `thresholdTokens` 设低。
 
 **只有一个总开关 `enabled`。** 提醒模型写笔记、以及压缩等它写完，是同一个决定的两半，所以不拆成两个开关——拆开只会让人配出「叫了不等」或「等了没人叫」这两种自相矛盾的组合。

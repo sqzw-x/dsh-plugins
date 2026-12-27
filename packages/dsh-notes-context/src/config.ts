@@ -45,15 +45,17 @@ import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
  * The static, zero-LLM rollover template. This text IS the compaction
  * summary: no model call is made at a rollover boundary, so the boundary
  * costs nothing and cannot hallucinate. It deliberately states that (a) the
- * raw transcript stays canonical and recoverable, (b) the notebook and the
- * retained recent tail are the continuation state, and (c) this is not an LLM
- * summary, so the model must go read raw history rather than assume the
- * boundary compressed anything.
+ * raw transcript stays canonical and recoverable, (b) the notebook and whatever
+ * recent dialogue the host retained or quoted is the continuation state, and
+ * (c) this is not an LLM summary, so the model must go read raw history rather
+ * than assume the boundary compressed anything. The wording is deliberately
+ * layout-neutral: on DSH 0.4+ `retainTail: true` keeps raw messages after the
+ * checkpoint while `retainTail: false` quotes them inside it.
  */
 export const DEFAULT_ROLLOVER_TEMPLATE = `<context-window-rollover>
 The earlier raw transcript remains canonical and recoverable at context_history.
-Continue from the persistent notebook, the retained recent tail, and the latest user request,
-which is retained separately when it falls outside the tail.
+Continue from the persistent notebook, any recent messages retained after or quoted in this
+checkpoint, and the latest user request.
 Earlier task instructions and constraints may still require recovery from raw history.
 Do not assume this boundary is an LLM summary; use the notebook and raw-history reads when
 prior details are needed.
@@ -371,7 +373,7 @@ export function baseEngineConfig(config: object): BasicCompactionConfig {
    * `thresholdTokens` is deliberately NOT translated here: an absolute trigger
    * needs the model's window, which is unknown at construction. The engine
    * locks it on the first step of each window instead. */
-  if (base['retainTokens'] === undefined && base['retainRatio'] === undefined) {
+  if (base['retainTail'] !== false && base['retainTokens'] === undefined && base['retainRatio'] === undefined) {
     const keep = readPlain(record, 'keepRecentTokens')
     if (typeof keep === 'number' && Number.isFinite(keep)) base['retainTokens'] = keep
   }

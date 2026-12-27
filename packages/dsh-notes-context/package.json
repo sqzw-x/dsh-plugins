@@ -87,6 +87,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "~4.0.4 || ~4.1.0 || ~4.2.0 || ~4.3.0",
+    "@deepseek-ai/cosmokit": "^1.8.5",
     "@deepseek-ai/schemastery": "*",
     "@deepseek-ai/dsh-agent": "*",
     "@deepseek-ai/dsh-compaction": "*",
