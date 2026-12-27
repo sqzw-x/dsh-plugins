@@ -52,7 +52,7 @@ and the run must be preceded by `npx tsdown`.
 ## What a passing run looks like
 
 1. `npx tsc --noEmit` → no output, exit 0.
-2. `npm test` → 40/40.
+2. `npm test` → all tests pass.
 3. The request dump shows each `assistant` tool-call immediately followed by its
    `tool` result, with **nothing** between them: a write produces no message of
    its own, and the notebook travels in the checkpoint at the next rollover.

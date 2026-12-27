@@ -81,8 +81,9 @@ tokens.
 
 The reminder and the `context_notes` tool description are one source (`src/brief.ts`) and
 describe the notebook's PURPOSE and SHAPE, not just "save your state": a rollover replaces
-everything outside the retained tail with this text, so what is neither written down nor
-cited by a `#seq` pointer into `context_history` stops being visible. The section skeleton,
+answered history with this text, leaving only the host's retained raw tail or quoted recent
+dialogue visible outside it, so what is neither written down nor cited by a `#seq` pointer
+into `context_history` stops being visible. The section skeleton,
 the fidelity rules (paths, commands, error strings, identifiers, numbers, and the user's own
 wording kept verbatim) and the byte bound live in both surfaces.
 
@@ -137,15 +138,20 @@ token, so even one oversized entry is never dropped or shortened.
 notebook and reminder messages are user-shaped but are not `user` events here; read those with
 `context_notes`.
 
+Non-message events added in DSH 0.4 (such as the workspace `environment/change`) render as JSON
+text under `all` and do not affect `user` / `assistant` / `tool_call` / `tool_result` filtering.
+
 ## Configuration
 
-The commonly used keys are below. All fields are on the settings page; derivations are in
+The commonly used keys are below. Base compaction fields (`retainTail`, `retain*`, `quote*`,
+`modelPolicies`, etc.) can be written directly in the profile YAML; the settings page shows
+this plugin's own volatile fields. Full fields and derivations are in
 [Internals](https://github.com/sqzw-x/dsh-plugins/blob/main/packages/dsh-notes-context/docs/INTERNALS.md).
 
 | Key | Default | Description |
 |---|---|---|
 | `thresholdTokens` | `-1` | Compaction trigger. An absolute count wins: `450000` means 450K regardless of model. `-1` uses the `thresholdRatio` instead |
-| `keepRecentTokens` | `20000` | Upper bound on retained text after a rollover, absolute. The real tail is larger, because selection works on whole messages; from DSH 0.4 this is enabled by the default `retainTail: true` |
+| `keepRecentTokens` | `20000` | Token budget for retained raw text after a rollover, absolute. Selection works on whole messages, so the real tail is usually larger; from DSH 0.4 this is enabled by the default `retainTail: true` |
 | `reserveTokens` | blank | Reserve below the trigger. Blank means 15% of the window, never below 16384. A target set closer to the window than this reserve comes earlier by at most the reserve |
 | `maxHistoryBytes` | `51200` | UTF-8 byte budget for one page of `context_history` body text (page header excluded) |
 | `historySummaryMaxChars` | `200` | Character cap per event in `summary` view |
@@ -163,6 +169,16 @@ text block instead of retaining raw messages; this plugin defaults it to `true` 
 `keepRecentTokens` (or an explicit `retainTokens` / `retainRatio`) keeps its verbatim-tail
 meaning. Set `retainTail: false` explicitly to use the built-in quoted form; then
 `keepRecentTokens` has no effect and `quoteRatio` / `quoteTokens` bound the quote.
+
+In both modes the number of kept history messages is **not configured by message or turn
+count**: selection is budgeted in tokens and works on whole messages or whole tool steps.
+With `true`, `keepRecentTokens` (translated to `retainTokens`) or explicit
+`retainTokens` / `retainRatio` controls the raw tail; with `false`, `quoteRatio` /
+`quoteTokens` controls the upstream-generated `<recent-messages>` text quote. Upstream
+constructs that quote from the replaced history; this plugin's notebook injection contains
+no historical messages. Unanswered input and unread tool results still stay behind the
+checkpoint as raw messages in both modes; `/compact` and context-overflow recovery do not
+retain the raw tail.
 
 **When taking over a preset**: explicit policy fields on this plugin's row win. When the
 row leaves retention silent, a preset whose retention or quote policy is clearly tuned (for

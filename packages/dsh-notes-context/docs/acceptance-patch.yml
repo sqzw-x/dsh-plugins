@@ -25,16 +25,12 @@
               - text
               - image
 
-# Reminder-only run: threshold above the natural context size, and a lead wide
-# enough that the very first step falls inside the warm band. This isolates the
-# notebook/reminder half without triggering a rollover.
+# Low-threshold smoke run: a small trigger makes a short conversation exercise
+# the notebook and rollover path early. Adjust the trigger for your model.
 - id: notes-context
   config:
     thresholdRatio: 0.01
     headroomTokens: 0
     maxTokens: 1024
     retainTokens: 64
-    reminderLeadMinTokens: 1000000
-    reminderLeadMaxTokens: 1000000
-    reminderLeadRatio: 0.9
     enabled: true

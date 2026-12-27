@@ -17,11 +17,11 @@
  * plugin's writer is the WORKING model, mid-task, so the brief has to carry the
  * same two pieces of information in the fewest tokens that still land:
  *
- * 1. **Purpose.** A rollover replaces every message older than the retained tail
- *    with one checkpoint built from this text. Anything not written down and not
- *    cited by a `#seq` pointer stops being visible. That is the fact a model
- *    otherwise has no way to know, and the reason a vague notebook degrades the
- *    session it was meant to protect.
+ * 1. **Purpose.** A rollover replaces answered history with one checkpoint built
+ *    from this text; the host may keep or quote a short recent tail, but anything
+ *    not written down and not cited by a `#seq` pointer stops being visible.
+ *    That is the fact a model otherwise has no way to know, and the reason a
+ *    vague notebook degrades the session it was meant to protect.
  * 2. **Shape.** A fixed section list, because "save your state" produces prose
  *    recaps while "fill these sections" produces a resume-able index. The list
  *    mirrors upstream's checkpoint sections, adapted to what this plugin can
@@ -76,7 +76,7 @@ const FIDELITY_RULES = [
  */
 export const NOTEBOOK_TOOL_DESCRIPTION = [
   'Your persistent notebook: the notes that carry this task across a context rollover.',
-  'When the conversation grows past the window, older messages are replaced by one checkpoint built from this text — everything from that span stops being visible until you read it back with context_history. So write it the way you would brief a competent colleague who has the last few thousand tokens of this conversation and nothing else.',
+  'When the conversation grows past the window, answered history is replaced by one checkpoint built from this text — only whatever recent messages the host retains or quotes remain visible, and everything else in that span must be read back with context_history. So write it the way you would brief a competent colleague who has at most a short recent excerpt and nothing else.',
   '',
   'Cover, as terse bullets:',
   SECTION_BLOCK,
@@ -128,7 +128,7 @@ export function reminderText(kind: ReminderKind, maxBytes: number): string {
   return [
     '<context-window-reminder>',
     'Your context is over the rollover threshold and compaction is being HELD for you.',
-    'The next step will replace everything older than the recent tail with one checkpoint built from your notebook, and this is the last step before that happens.',
+    'The next step will replace the answered history with one checkpoint built from your notebook, and this is the last step before that happens.',
     'Anything not written below — and not cited by a `#seq` pointer into context_history — stops being visible to you after this step.',
     '',
     `Call context_notes now with the complete replacement text (limit ${String(maxBytes)} bytes), then continue the task. This is not optional: the rollover waits for this call.`,

@@ -44,6 +44,7 @@ README 只讲怎么用。这里讲为什么——阈值怎么算出来的、字�
 该值只是**预算**，实际保留量只会更大：裁剪以整条消息为单位，切点还需向旧一侧移动以满足 tool-call/tool-result 配对。因此实际保留的是「不超预算的最大整消息后缀」。
 
 > 若显式设了 DSH 内置压缩的 `retainTokens` / `retainRatio`，则它们优先。DSH 0.4 起内置压缩新增 `retainTail`（默认 `false`，改用 `<recent-messages>` 引用），本插件默认把它设为 `true` 以保持原文尾部；显式设 `retainTail: false` 则切换到引用形式。
+> `retainTail: false` 时 `retainTokens` 为 0，实际上游用 `quoteRatio` / `quoteTokens` 限制检查点内部 `<recent-messages>` 文本引用的大小；这份引用由上游从被替换历史构造，不是本插件的 notebook 注入。两种模式都按 token 预算和整消息/工具步骤边界选取，不提供按条数或轮数的设置；未读消息另按上游 `keepUnread` 规则留在检查点之后，`/compact` 与溢出恢复不保留原文尾部。
 
 ### 第四步：提醒位置——就是压缩阈值
 
